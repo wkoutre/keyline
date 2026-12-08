@@ -174,6 +174,7 @@ window.InboxKeys = window.InboxKeys || {};
       cmd("next-tab", () => tabs.next()),
       cmd("prev-tab", () => tabs.prev()),
       cmd("back-to-list", () => gmail.back()),
+      cmd("link-hints", () => InboxKeys.hints.start()),
       { id: "next-thread", title: "Next conversation", group: "Navigation", hint: "← / →", keys: [], contexts: ["threadView"], run: () => gmail.nextThread() },
       { id: "prev-thread", title: "Previous conversation", group: "Navigation", hint: "← / →", keys: [], contexts: ["threadView"], run: () => gmail.prevThread() },
 

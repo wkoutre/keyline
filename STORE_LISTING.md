@@ -34,6 +34,7 @@ Search-tuned copy, live in `manifest.json` since 0.7.15.
   > • Remind me if no reply: the conversation comes back on the day you pick, only if nobody answered.
   > • Undo send with Cmd+Z and a countdown.
   > • Focus mode: hide Gmail's side panels with one key.
+  > • Link hints: press w and every link and button gets a letter; type it to click, no mouse needed.
   > • Multiple Gmail accounts: every signed-in account in the palette by email, switch with g 0 to g 8.
   > • Google Calendar shortcuts: a palette to toggle and focus calendars, c create, t today, d/w/m views, arrows to move.
   > • Five themes, light and dark. Settings sync across your computers through Chrome sync.

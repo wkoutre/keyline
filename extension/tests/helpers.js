@@ -112,6 +112,7 @@ function tryLoadContentScripts(bodyHtml) {
     "src/content/threadnav.js",
     "src/content/tabs.js",
     "src/content/focus.js",
+    "src/content/hints.js",
     "src/content/commands.js",
     "src/content/palette.js",
     "src/content/later.js",
