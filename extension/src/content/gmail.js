@@ -132,6 +132,14 @@ window.InboxKeys = window.InboxKeys || {};
     sendUndo: "#link_undo",
     sendSnackbarText: /^(Message sent|Sending|Send scheduled|Scheduled for)\b/i,
     settingsSave: /^Save Changes$/i,
+    // Copy email link. The open conversation's subject heading carries the
+    // thread's legacy hex id (verified live Dec 2026:
+    // h2.hP[data-legacy-thread-id][data-thread-perm-id="thread-f:<decimal>"]);
+    // list rows carry the same id as data-legacy-thread-id on a descendant and
+    // as data-thread-id="#thread-f:<decimal>" (decimal of the same number).
+    threadSubject: "h2.hP",
+    legacyThreadId: "[data-legacy-thread-id]",
+    permThreadId: "[data-thread-id], [data-thread-perm-id]",
   };
 
   // First visible match for a selector, or null.
@@ -1099,6 +1107,99 @@ window.InboxKeys = window.InboxKeys || {};
     return null;
   }
 
+  // ---- Copy email link -------------------------------------------------
+  // A link that opens one conversation for the RIGHT account anywhere:
+  //   https://mail.google.com/mail/?authuser=<email>#all/<legacy hex id>
+  // authuser picks the account by address, so the link survives a different
+  // /u/N order on another computer (verified live Dec 2026: it lands on
+  // /mail/u/N/#all/<id> with the conversation open). /mail/u/<email>/ does NOT
+  // work (Gmail shows "Temporary Error"). #all reaches the thread whatever its
+  // labels are, so archiving it later doesn't break the link.
+  const GMAIL_ORIGIN = "https://mail.google.com";
+
+  function hexFromPermId(v) {
+    const m = String(v || "").match(/thread-f:(\d+)/);
+    if (!m || typeof BigInt !== "function") return null;
+    try {
+      return BigInt(m[1]).toString(16);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // The conversation id in a scope (a list row or the open thread's heading):
+  // the legacy hex id, else the decimal perm id converted to hex.
+  function threadIdIn(scope) {
+    if (!scope || typeof scope.querySelector !== "function") return null;
+    const self = (sel) => (scope.matches && scope.matches(sel) ? scope : scope.querySelector(sel));
+    const legacy = self(SEL.legacyThreadId);
+    const hex = legacy && String(legacy.getAttribute("data-legacy-thread-id") || "").trim();
+    if (hex && /^[0-9a-f]{8,}$/i.test(hex)) return hex.toLowerCase();
+    const perm = self(SEL.permThreadId);
+    if (!perm) return null;
+    return hexFromPermId(perm.getAttribute("data-thread-id") || perm.getAttribute("data-thread-perm-id"));
+  }
+
+  // { id, subject } of the open conversation. Falls back to the hash's own
+  // thread token, which Gmail also accepts after #all/.
+  function openThreadRef() {
+    const h = firstVisible(SEL.threadSubject, document.querySelector(SEL.main) || document) || document.querySelector(SEL.threadSubject);
+    const id = threadIdIn(h);
+    const subject = h ? (h.textContent || "").trim() : "";
+    if (id) return { id, subject };
+    const seg = String(location.hash || "").split("/").pop();
+    return seg && InboxKeys.hashutil && InboxKeys.hashutil.hashIsThread(location.hash) ? { id: seg, subject } : null;
+  }
+
+  function rowRef(row) {
+    const id = threadIdIn(row);
+    if (!id) return null;
+    const s = row.querySelector(".bog");
+    return { id, subject: s ? (s.textContent || "").trim() : "" };
+  }
+
+  // The account part: authuser=<email> when we know the address, else the
+  // current /u/N (still right on this computer).
+  function threadUrl(id, email) {
+    const tid = encodeURIComponent(id);
+    if (email && /^[^\s@]+@[^\s@]+$/.test(email)) {
+      return `${GMAIL_ORIGIN}/mail/?authuser=${encodeURIComponent(email)}#all/${tid}`;
+    }
+    const m = String(location.pathname || "").match(/\/mail\/u\/(\d+)/);
+    return `${GMAIL_ORIGIN}/mail/u/${m ? m[1] : 0}/#all/${tid}`;
+  }
+
+  function writeClipboard(text) {
+    const clip = typeof navigator !== "undefined" ? navigator.clipboard : null;
+    if (clip && typeof clip.writeText === "function") {
+      try {
+        return Promise.resolve(clip.writeText(text)).then(() => true, () => false);
+      } catch (_) {
+        return Promise.resolve(false);
+      }
+    }
+    return Promise.resolve(false);
+  }
+
+  // Copy the open conversation's link (thread view) or the given list row's.
+  function copyThreadLink(row) {
+    const ref = row ? rowRef(row) : openThreadRef();
+    if (!ref) {
+      InboxKeys.toast(row ? "Couldn't find this conversation's id" : "No conversation selected", { kind: "warn" });
+      return Promise.resolve(null);
+    }
+    const url = threadUrl(ref.id, currentEmail());
+    return writeClipboard(url).then((ok) => {
+      if (!ok) {
+        InboxKeys.toast("Couldn't copy the link", { kind: "warn" });
+        return null;
+      }
+      const what = ref.subject ? `"${ref.subject.length > 50 ? ref.subject.slice(0, 49) + "…" : ref.subject}"` : "conversation";
+      InboxKeys.toast(`Link to ${what} copied`);
+      return url;
+    });
+  }
+
   // ---- Senders and search ----------------------------------------------
 
   function personOf(el) {
@@ -1960,6 +2061,9 @@ window.InboxKeys = window.InboxKeys || {};
     removeAllLabels,
     openMoveMenu,
     currentEmail,
+    threadIdIn,
+    threadUrl,
+    copyThreadLink,
     senderOfRow,
     senderOfCard,
     domainOf,
