@@ -130,6 +130,17 @@ window.InboxKeys = window.InboxKeys || {};
     return picked;
   }
 
+  // Where a control's label sits and what gets clicked. A conversation row is
+  // opened through its subject, the same spot listnav.open clicks, and its
+  // label sits there too, clear of the checkbox's and star's own labels.
+  function aim(el) {
+    if (el.matches("tr.zA")) {
+      const subject = el.querySelector('.xS, .bog, span[data-thread-id], [role="link"]');
+      if (subject && rectOf(subject)) return subject;
+    }
+    return el;
+  }
+
   function isActive() {
     return !!root;
   }
@@ -153,7 +164,7 @@ window.InboxKeys = window.InboxKeys || {};
     root.className = "inboxkeys-hints";
     root.setAttribute("aria-hidden", "true");
     hints = els.map((el, i) => {
-      const r = el.getBoundingClientRect();
+      const r = aim(el).getBoundingClientRect();
       const tag = document.createElement("span");
       tag.className = "inboxkeys-hint";
       tag.style.left = Math.max(0, Math.round(r.left)) + "px";
@@ -231,7 +242,7 @@ window.InboxKeys = window.InboxKeys || {};
       window.open(href, "_blank", "noopener");
       return;
     }
-    InboxKeys.gmail.realClick(el);
+    InboxKeys.gmail.realClick(aim(el));
     if (typeof el.focus === "function" && el.matches('[role="tab"], [role="menuitem"], button')) {
       try { el.focus({ preventScroll: true }); } catch { /* not focusable */ }
     }

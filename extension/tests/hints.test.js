@@ -126,6 +126,17 @@ const hintFor = (w, id) => w.InboxKeys.hints.targets(w.document).indexOf(w.docum
     w.close();
   }
 
+  // A row hint opens the conversation through its subject, like Enter does.
+  {
+    const w = load();
+    let subjectClicks = 0;
+    w.document.querySelector("#row1 .bog").addEventListener("click", () => subjectClicks++);
+    press(w, "w");
+    press(w, w.InboxKeys.hints.labels(shown(w).length)[hintFor(w, "row1")]);
+    assert.equal(subjectClicks, 1, "the row's subject was clicked");
+    w.close();
+  }
+
   // Two-letter labels: the first letter narrows, Backspace takes it back,
   // a letter no label continues with is ignored.
   {
