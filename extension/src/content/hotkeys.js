@@ -256,6 +256,14 @@ window.InboxKeys = window.InboxKeys || {};
   function onKeydown(e) {
     if (!storage.get("enabled")) return;
 
+    // Link hints on screen: every key goes to them first (letters pick a
+    // label, Esc cancels), so no letter can reach Gmail as a shortcut. A key
+    // with Cmd/Ctrl/Alt cancels the hints and carries on below (Cmd+K).
+    if (InboxKeys.hints && InboxKeys.hints.isActive() && InboxKeys.hints.handleKey(e)) {
+      consume(e);
+      return;
+    }
+
     // Palette toggle works everywhere (even while typing), except Cmd+K over a
     // text selection in the email editor, which stays Gmail's insert-link key.
     if (matchesPaletteKey(e)) {

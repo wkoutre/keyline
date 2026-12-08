@@ -79,6 +79,9 @@
     { id: "contact-sidebar", title: "Toggle contact sidebar", group: "Search", defaultKeys: ["i"], contexts: ["inboxList", "threadView"], fixed: false },
     { id: "mail-from-domain", title: "All mail from this sender's domain", group: "Search", defaultKeys: [], contexts: ["inboxList", "threadView"], fixed: false },
 
+    // Link hints: label every link and button on screen, type the letters to click
+    { id: "link-hints", title: "Click a link or button by its letters (link hints)", group: "Navigation", defaultKeys: ["w"], contexts: DEFAULT_CONTEXTS, fixed: false },
+
     // View
     { id: "focus-mode", title: "Toggle focus mode (hide Gmail sidebars)", group: "View", defaultKeys: ["Shift+Z"], contexts: DEFAULT_CONTEXTS, fixed: false },
 
