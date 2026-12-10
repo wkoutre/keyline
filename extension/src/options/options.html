@@ -18,6 +18,7 @@
           </div>
         </div>
         <nav class="page-nav">
+          <a href="#changelog" class="ik-btn">What's new</a>
           <a href="#support" class="ik-btn">Support Keyline</a>
           <a data-ik-link="repo" target="_blank" rel="noopener" class="ik-btn">GitHub</a>
         </nav>
@@ -97,6 +98,15 @@
         <div id="keymap" class="keymap">Open Gmail once so the command list can load.</div>
       </section>
 
+      <section id="changelog">
+        <h2>Changelog</h2>
+        <p class="muted">
+          What changed in each release of Keyline, newest first. Chrome updates
+          Keyline by itself, so this is also what reached your browser.
+        </p>
+        <div id="changelogList" class="changelog"></div>
+      </section>
+
       <section id="support">
         <h2>Support Keyline</h2>
         <p class="muted">
@@ -125,6 +135,7 @@
     <script src="../shared/links.js"></script>
     <script src="../content/storage.js"></script>
     <script src="../shared/theme.js"></script>
+    <script src="changelog.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

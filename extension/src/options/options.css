@@ -143,3 +143,20 @@ input[type="checkbox"]:not(.ik-switch) { accent-color: var(--ik-accent); }
   background: var(--ik-btn-bg); color: var(--ik-btn-text); border: 0;
   border-radius: var(--ik-radius-btn); padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
 }
+
+/* Changelog section (changelog.js). */
+.changelog { display: flex; flex-direction: column; gap: 14px; }
+.cl-release + .cl-release { padding-top: 14px; border-top: 1px solid var(--ik-divider); }
+.cl-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cl-version { font-size: 14px; font-weight: 650; margin: 0; font-family: var(--ik-font-display); }
+.cl-date { font-size: 12px; color: var(--ik-text-muted); }
+.cl-badge {
+  font-size: 11px; font-weight: 650; padding: 2px 8px; border-radius: 999px;
+  background: var(--ik-success-bg); color: var(--ik-success-text);
+}
+.cl-changes { list-style: none; margin: 6px 0 0; padding: 0; }
+.cl-change, .cl-quiet { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; line-height: 1.5; }
+.cl-quiet { color: var(--ik-text-muted); }
+.cl-pr { flex: none; font-size: 12px; color: var(--ik-accent); text-decoration: none; }
+.cl-pr:hover { text-decoration: underline; }
+.cl-more { align-self: flex-start; margin-top: 0; }

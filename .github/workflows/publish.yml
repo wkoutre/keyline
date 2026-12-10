@@ -122,6 +122,7 @@ jobs:
         with:
           ref: ${{ needs.bump.outputs.sha || 'main' }}
           persist-credentials: false
+          fetch-depth: 0 # tags and history: the changelog (scripts/gen-changelog.py)
 
       - name: Read version
         id: version
@@ -134,6 +135,10 @@ jobs:
 
       - name: Test and package
         working-directory: extension
+        env:
+          # release.sh writes src/changelog.json (the settings page's
+          # Changelog) and fails if this release has no entry.
+          KEYLINE_CHANGELOG_REQUIRED: "1"
         run: |
           npm ci --ignore-scripts
           ./release.sh
@@ -232,13 +237,40 @@ jobs:
           jq '{state, name}' <<< "$res"
           echo "::notice::Submitted v${VERSION} for review."
 
+  # The release's entry in the changelog (scripts/gen-changelog.py, the same
+  # list the settings page shows) as its GitHub Release's notes. Only after a
+  # bump: that is when a new tag exists. No secrets, no npm.
+  release-notes:
+    needs: [bump, build]
+    if: always() && needs.bump.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.bump.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0 # tags and history: these release notes
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/gen-changelog.py --markdown "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+          gh release create "v${VERSION}" --verify-tag --title "Keyline ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
+
   # A failed, timed-out or cancelled release must never be silent: 0.7.12 and
   # 0.7.13 sat in a hung build for 6 hours and quietly never uploaded. Open (or
   # comment on) a "release-failure" issue so the repo owner gets a GitHub
   # notification with a link to the run. Holds no secrets and runs no code
   # from the repo.
   notify-failure:
-    needs: [bump, build, publish]
+    needs: [bump, build, publish, release-notes]
     if: >-
       always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
@@ -252,7 +284,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
-          RESULTS: bump=${{ needs.bump.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }}
+          RESULTS: bump=${{ needs.bump.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }} release-notes=${{ needs.release-notes.result }}
         run: |
           set -euo pipefail
           gh label create release-failure --color B60205 \

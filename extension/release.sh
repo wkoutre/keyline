@@ -19,6 +19,16 @@ if [ "${KEYLINE_SKIP_TESTS:-}" != "1" ]; then
   npm test
 fi
 
+# What changed in each release, read from git history (scripts/gen-changelog.py)
+# into src/changelog.json, which the settings page's Changelog section shows.
+# The publish workflow sets KEYLINE_CHANGELOG_REQUIRED=1 so a release without
+# its own entry (a clone without tags) fails instead of shipping a stale list.
+if [ "${KEYLINE_CHANGELOG_REQUIRED:-}" = "1" ]; then
+  python3 ../scripts/gen-changelog.py --require "$VERSION" --out src/changelog.json
+else
+  python3 ../scripts/gen-changelog.py --out src/changelog.json || echo "No changelog written; the settings page will say so."
+fi
+
 echo "Packaging ${OUT} ..."
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"

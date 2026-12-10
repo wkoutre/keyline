@@ -201,6 +201,19 @@ const ready = (extra) => ({ shareNudge: { uses: 39, since: Date.now() - 6 * DAY,
     w.chrome.runtime = { sendMessage: () => { throw new Error("Extension context invalidated."); } };
     donate.run();
     assert.deepEqual(w.__openedWindow, [LINKS.paypal, "_blank", "noopener"]);
+
+    // "What's new" opens the settings page at its Changelog section.
+    const told = [];
+    w.chrome.runtime = { sendMessage: (m) => told.push(m) };
+    const changelog = w.InboxKeys.commands.all().find((c) => c.id === "keyline-changelog");
+    assert.equal(changelog.title, "What's new in Keyline (changelog)");
+    changelog.run();
+    assert.equal(told.length, 1);
+    assert.equal(told[0].type, "inboxkeys:open-options");
+    assert.equal(told[0].section, "changelog");
+    w.chrome.runtime = { sendMessage: () => { throw new Error("Extension context invalidated."); } };
+    changelog.run();
+    assert.deepEqual(w.__openedWindow, [LINKS.repo + "/releases", "_blank", "noopener"]);
   }
 
   // Popup and options carry the rate/share/feedback links and load links.js.

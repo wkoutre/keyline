@@ -79,6 +79,15 @@ The real list IS available same-origin, but only as a page (MAIN-world) global: 
 
 Testing: `extractAccounts` is dual-exported (Node branch when `window` is undefined) and unit-tested against synthetic gbar-shaped graphs (`tests/account-bridge.test.js`); the receiver's `ingest` is exposed as `InboxKeys.accountSync.ingest` and tested in the jsdom harness. The full extract→postMessage→validate path was verified live against real Gmail (9 accounts, correct indices). The MAIN-world injection itself can only be confirmed after an extension reload.
 
+## The changelog (scripts/gen-changelog.py)
+
+The settings page's Changelog section, the palette row "What's new in Keyline (changelog)" and each GitHub Release's notes are one list, and nobody writes it. `scripts/gen-changelog.py` reads it from git history: a release is a `vX.Y.Z` tag (the publish workflow's bump job makes it), and its changes are the squash commits merged since the tag before, minus the bot's `Release vX.Y.Z` bumps, Dependabot, and commits that touch none of the publish workflow's push `paths` (docs, tests, tooling). `release.sh` writes it to `src/changelog.json` inside the zip (gitignored; `npm run changelog` makes one for an unpacked copy), and the `release-notes` job posts the release's entry as its GitHub Release. So:
+
+- Never add a CHANGELOG file or a hand-kept list.
+- The PR title becomes the line. Write it as someone who uses Keyline would want to read it, and keep the `(#123)` GitHub adds.
+- When squash-merging, a `Changelog: <line>` in the commit message replaces the title, and `Changelog: none` leaves out a change nobody would notice.
+- `tests/changelog.test.js` runs the generator's own cases (`--self-test`) and the section's renderer.
+
 ## Settings sync (storage.js)
 
 Preferences sync between computers through `chrome.storage.sync`, the browser's own sync. No new permission (`storage` covers both areas), no Keyline account, no server. Rules:

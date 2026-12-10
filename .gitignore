@@ -6,3 +6,6 @@ dist/
 extension/.smoke/
 research/
 extension/dev-autoreload.flag
+# Written from git history by release.sh (or npm run changelog); never committed.
+extension/src/changelog.json
+__pycache__/

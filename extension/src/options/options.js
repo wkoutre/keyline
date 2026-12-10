@@ -608,6 +608,18 @@ load();
   const v = document.getElementById("version");
   const m = chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest() : null;
   if (v && m && m.version) v.textContent = "v" + m.version;
+  // The changelog the store zip carries (src/changelog.json, written from git
+  // history by release.sh), in the Changelog section.
+  const CL = window.Keyline_CHANGELOG;
+  const list = document.getElementById("changelogList");
+  if (CL && list && typeof fetch === "function" && chrome.runtime && chrome.runtime.getURL) {
+    CL.load(fetch, chrome.runtime.getURL("src/changelog.json")).then((log) => {
+      CL.render(list, log, m && m.version, { releasesUrl: window.InboxKeys_LINKS.repo + "/releases" });
+      // Opened at #changelog (the palette's "What's new" row): the list
+      // filled in after the browser scrolled, so scroll again.
+      if (location.hash === "#changelog") document.getElementById("changelog").scrollIntoView();
+    });
+  }
 }
 window.InboxKeys_LINKS.wire((msg) => {
   $("saved").textContent = msg;
