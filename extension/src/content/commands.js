@@ -195,6 +195,15 @@ window.InboxKeys = window.InboxKeys || {};
       }),
       cmd("mail-from-sender", () => mailFrom("sender")),
       cmd("mail-from-domain", () => mailFrom("domain")),
+      cmd("copy-link", () => {
+        if (gmail.getContext() === "threadView") return gmail.copyThreadLink();
+        const row = InboxKeys.listnav && InboxKeys.listnav.cursorRow ? InboxKeys.listnav.cursorRow() : null;
+        if (!row) {
+          InboxKeys.toast("No conversation selected", { kind: "warn" });
+          return false;
+        }
+        return gmail.copyThreadLink(row);
+      }),
       cmd("contact-sidebar", () => InboxKeys.contacts.toggle()),
 
       // View

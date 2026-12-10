@@ -204,6 +204,10 @@ Recent conversations come from an IN-MEMORY index of every `tr.zA` row this tab 
 
 Why not a real search: without the Gmail API there is no background search. Verified live: a hidden same-origin Gmail iframe boots (~6s) but drives the PARENT tab's URL (it navigated the open thread away); a sandboxed iframe leaves the parent alone but Gmail refuses to boot (`_GM_setData is not defined`, "Temporary Error"). Do not retry either. The sidebar is honest about its source and offers the real Gmail search one click away.
 
+## Copy email link (gmail.copyThreadLink)
+
+`copy-link` (default `Shift+C`, list and thread, remappable; consuming it also stops Gmail's own Shift+C compose-in-new-tab) copies `https://mail.google.com/mail/?authuser=<email>#all/<legacy hex id>`. Verified live Dec 2026: `authuser=<email>` lands on the right `/mail/u/N/#all/<id>` with the conversation open, while `/mail/u/<email>/` (encoded or not) gives Gmail's "Temporary Error"; never use it. The account comes from `currentEmail()`, else the current `/u/N`. `#all` keeps the link working after the thread is archived or relabelled. The id: the open thread's `h2.hP[data-legacy-thread-id]` (`SEL.threadSubject`), else the hash's own thread token; in the list, the cursor row's `data-legacy-thread-id`, else its `data-thread-id="#thread-f:<decimal>"`, which is the same number in decimal (`hexFromPermId`). Tests: `tests/copy-link.test.js`.
+
 ## Instant reply / forward from the list, and remind-if-no-reply
 
 `r` / `a` / `f` carry `inboxList` in their contexts. In the list, `commands.js fromList` routes them to `listnav.openThen(action, what)`: open the cursor row (same path as Enter, so Escape still restores the list), poll with `gmail.waitFor` until `getContext()` is `threadView` AND `gmail.threadComposeReady()` sees an inline Reply / Reply all / Forward control, then run the exact thread action. If the controls never appear but the thread opened, the action still runs so its own "control not found" toast names the missing hook; if the thread never opened, it toasts "Couldn't open the conversation to <what>". Enter in the list stays "open" (engine special case before the matcher).
