@@ -161,6 +161,15 @@ window.InboxKeys = window.InboxKeys || {};
     }
   }
 
+  // Every release and what it changed: the settings page's Changelog section.
+  function changelog() {
+    try {
+      chrome.runtime.sendMessage({ type: "inboxkeys:open-options", section: "changelog" });
+    } catch (_) {
+      window.open(L.repo + "/releases", "_blank", "noopener");
+    }
+  }
+
   function commands() {
     const contexts = InboxKeys_KEYMAP.DEFAULT_CONTEXTS;
     return [
@@ -168,10 +177,11 @@ window.InboxKeys = window.InboxKeys || {};
       { id: "keyline-share", title: "Share Keyline (copy link)", group: "Keyline", keys: [], contexts, run: copyShare },
       { id: "keyline-feedback", title: "Send feedback or report a bug", group: "Keyline", keys: [], contexts, run: feedback },
       { id: "keyline-donate", title: "Donate to Keyline (PayPal or Zelle)", group: "Keyline", keys: [], contexts, run: donate },
+      { id: "keyline-changelog", title: "What's new in Keyline (changelog)", group: "Keyline", keys: [], contexts, run: changelog },
     ];
   }
 
   if (InboxKeys.commands && InboxKeys.commands.register) commands().forEach((c) => InboxKeys.commands.register(c));
 
-  InboxKeys.share = { count, maybeShow, eligible, later, rate, copyShare, feedback, donate, close, USES, DAYS, LATER_DAYS };
+  InboxKeys.share = { count, maybeShow, eligible, later, rate, copyShare, feedback, donate, changelog, close, USES, DAYS, LATER_DAYS };
 })();

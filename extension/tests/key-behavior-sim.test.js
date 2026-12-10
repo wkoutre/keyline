@@ -269,6 +269,8 @@ function leftoverBranding(dir) {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) { hits.push(...leftoverBranding(file)); continue; }
     if (!/\.(js|html|css|json)$/.test(entry.name)) continue;
+    // Generated from git history by release.sh: past releases' titles, kept as written.
+    if (path.relative(root, file) === path.join("src", "changelog.json")) continue;
     fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
       if (/^\s*(\/\/|\*|\/\*)/.test(line)) return; // comments are not user-visible
       const visible = line

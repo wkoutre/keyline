@@ -5,6 +5,7 @@
   "description": "Keyline: keyboard shortcuts & command palette for Gmail (Chrome MV3 extension). Fork of Inbox Keys.",
   "scripts": {
     "test": "node tests/run.js",
+    "changelog": "python3 ../scripts/gen-changelog.py --out src/changelog.json",
     "smoke:install": "npm install --save-dev playwright && npx playwright install chromium",
     "smoke:gmail:setup": "node smoke/gmail-readonly-smoke.js setup",
     "smoke:gmail:readonly": "node smoke/gmail-readonly-smoke.js readonly",
