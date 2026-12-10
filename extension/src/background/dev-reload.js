@@ -15,7 +15,8 @@
 // seconds once the worker has said dev mode is on. The worker hashes every file
 // the manifest loads (read fresh from disk via fetch of the extension URL),
 // keeps the first hash for this load in chrome.storage.session (cleared by a
-// reload), and calls chrome.runtime.reload() when the hash changes. After a
+// reload), and calls chrome.runtime.reload() once the files changed, are
+// loadable, and held still for one more check (see check()). After a
 // reload (onInstalled, reason "update") it reloads open Gmail and Calendar
 // tabs, whose old content scripts are orphaned by then. No new permission:
 // getSelf needs none, storage.session is covered by "storage", and tab
@@ -49,51 +50,86 @@
       return enabled;
     }
 
-    function watchedFiles() {
-      const m = c.runtime.getManifest() || {};
+    // The files to watch come from the manifest ON DISK, not the loaded one:
+    // a checkout can add or rename content scripts, and the new set is what
+    // Chrome will try to load.
+    function filesOf(m) {
       const files = new Set(["manifest.json"]);
-      for (const cs of m.content_scripts || []) {
+      for (const cs of (m && m.content_scripts) || []) {
         for (const f of [...(cs.js || []), ...(cs.css || [])]) files.add(f);
       }
-      if (m.background && m.background.service_worker) files.add(m.background.service_worker);
+      if (m && m.background && m.background.service_worker) files.add(m.background.service_worker);
       files.add("src/background/dev-reload.js");
       return [...files];
     }
 
-    // FNV-1a over every watched file's text: cheap and order-stable.
-    async function stamp() {
+    function watchedFiles() {
+      return filesOf(c.runtime.getManifest() || {});
+    }
+
+    async function read(f) {
+      try {
+        const r = await fetchFn(c.runtime.getURL(f), { cache: "no-store" });
+        return r && r.ok ? await r.text() : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Reads the extension as Chrome would load it now. loadable is false while
+    // the folder is mid-change (a git checkout writes files one by one): the
+    // manifest doesn't parse, or a file it lists is missing. Reloading then
+    // makes Chrome fail to load the unpacked extension, and a failed unpacked
+    // extension stays unloaded (no worker left to retry) until someone clicks
+    // reload on chrome://extensions. FNV-1a over every file: cheap, order-stable.
+    async function snapshot() {
+      const manifestText = await read("manifest.json");
+      let m = null;
+      try {
+        m = manifestText === null ? null : JSON.parse(manifestText);
+      } catch (_) {
+        m = null;
+      }
+      const files = m ? filesOf(m) : watchedFiles();
+      let loadable = !!m;
       let h = 0x811c9dc5;
-      for (const f of watchedFiles()) {
-        let text = "";
-        try {
-          const r = await fetchFn(c.runtime.getURL(f), { cache: "no-store" });
-          text = r && r.ok ? await r.text() : "<missing>";
-        } catch (_) {
-          text = "<error>";
-        }
-        const s = f + "\n" + text;
+      for (const f of files) {
+        const text = f === "manifest.json" ? manifestText : await read(f);
+        if (text === null) loadable = false;
+        const s = f + "\n" + (text === null ? "<missing>" : text);
         for (let i = 0; i < s.length; i++) {
           h ^= s.charCodeAt(i);
           h = Math.imul(h, 0x01000193) >>> 0;
         }
       }
-      return h.toString(16);
+      return { stamp: h.toString(16), loadable };
     }
 
-    // Returns { dev } and reloads the extension when the files changed.
+    async function stamp() {
+      return (await snapshot()).stamp;
+    }
+
+    // Returns { dev } and reloads the extension when the files changed, but
+    // only once the new files are loadable AND the same on two checks in a row
+    // (a few seconds apart), so a checkout in progress never triggers it.
     async function check() {
       if (!(await isEnabled())) return { dev: false };
-      const now = await stamp();
-      const got = await c.storage.session.get("devStamp");
-      const base = got && got.devStamp;
+      const now = await snapshot();
+      const got = (await c.storage.session.get(["devStamp", "devPending"])) || {};
+      const base = got.devStamp;
       if (!base) {
-        await c.storage.session.set({ devStamp: now });
+        if (now.loadable) await c.storage.session.set({ devStamp: now.stamp });
         return { dev: true, changed: false };
       }
-      if (base !== now) {
+      if (now.stamp === base || !now.loadable) {
+        if (got.devPending) await c.storage.session.set({ devPending: "" });
+        return { dev: true, changed: false };
+      }
+      if (got.devPending === now.stamp) {
         c.runtime.reload();
         return { dev: true, changed: true };
       }
+      await c.storage.session.set({ devPending: now.stamp });
       return { dev: true, changed: false };
     }
 
@@ -109,7 +145,7 @@
       return true;
     }
 
-    return { isEnabled, stamp, check, onInstalled, watchedFiles };
+    return { isEnabled, stamp, snapshot, check, onInstalled, watchedFiles };
   }
 
   root.KeylineDevReload = { create, FLAG };

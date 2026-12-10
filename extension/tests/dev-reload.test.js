@@ -23,7 +23,7 @@ function fakeChrome({ installType = "development", files = {}, flag = true } = {
     },
     storage: {
       session: {
-        get: async (k) => (k in session ? { [k]: session[k] } : {}),
+        get: async (k) => Object.fromEntries((Array.isArray(k) ? k : [k]).filter((x) => x in session).map((x) => [x, session[x]])),
         set: async (o) => Object.assign(session, o),
       },
     },
@@ -46,18 +46,62 @@ function fakeChrome({ installType = "development", files = {}, flag = true } = {
 (async () => {
   // Unpacked + flag: first check sets the baseline, a file change reloads.
   {
-    const f = fakeChrome({ files: { "manifest.json": "{}", "src/a.js": "one", "src/a.css": "" } });
+    const f = fakeChrome({ files: { "manifest.json": JSON.stringify({ content_scripts: [{ js: ["src/a.js"], css: ["src/a.css"] }] }), "src/a.js": "one", "src/a.css": "", "src/background/dev-reload.js": "dr" } });
     const d = create(f.chrome, f.fetchFn);
     assert.deepEqual(await d.check(), { dev: true, changed: false }, "first check only records the baseline");
     assert.ok(f.session.devStamp, "baseline kept in storage.session (cleared by a reload)");
     assert.deepEqual(await d.check(), { dev: true, changed: false }, "unchanged files: no reload");
     assert.equal(f.calls.reload, 0);
     f.disk["src/a.js"] = "two"; // a git checkout changed a content script
+    assert.deepEqual(await d.check(), { dev: true, changed: false }, "first sight of a change waits one check");
+    assert.equal(f.calls.reload, 0);
     assert.deepEqual(await d.check(), { dev: true, changed: true });
-    assert.equal(f.calls.reload, 1, "changed files reload the extension");
+    assert.equal(f.calls.reload, 1, "changed files that held still reload the extension");
     // After the reload Chrome fires onInstalled(update): open Gmail/Calendar tabs reload.
     assert.equal(await d.onInstalled({ reason: "update" }), true);
     assert.deepEqual(f.calls.reloadedTabs, [7, 9]);
+  }
+
+  // A checkout in progress never reloads: Chrome would fail to load the
+  // half-written folder and leave the unpacked extension dead until someone
+  // clicks reload on chrome://extensions (seen live 2026-12-10).
+  {
+    const manifest = (extra = []) => JSON.stringify({
+      content_scripts: [{ js: ["src/a.js", ...extra], css: ["src/a.css"] }],
+      background: { service_worker: "src/background/service-worker.js" },
+    });
+    const files = {
+      "manifest.json": manifest(),
+      "src/a.js": "one",
+      "src/a.css": "",
+      "src/background/service-worker.js": "sw",
+      "src/background/dev-reload.js": "dr",
+    };
+    const f = fakeChrome({ files });
+    const d = create(f.chrome, f.fetchFn);
+    await d.check(); // baseline
+    f.disk["manifest.json"] = "{ \"content_scripts\": ["; // half-written
+    await d.check();
+    await d.check();
+    assert.equal(f.calls.reload, 0, "an unparseable manifest never reloads");
+    f.disk["manifest.json"] = manifest(["src/b.js"]); // lists a file not written yet
+    await d.check();
+    await d.check();
+    assert.equal(f.calls.reload, 0, "a manifest naming a missing file never reloads");
+    f.disk["src/b.js"] = "new"; // checkout finished
+    assert.deepEqual(await d.check(), { dev: true, changed: false }, "settling");
+    f.disk["src/a.js"] = "two"; // still being written: the pending stamp moves
+    assert.deepEqual(await d.check(), { dev: true, changed: false }, "a moving folder keeps waiting");
+    assert.deepEqual(await d.check(), { dev: true, changed: true }, "stable and loadable: reload");
+    assert.equal(f.calls.reload, 1);
+  }
+
+  // A baseline is only taken from a loadable folder.
+  {
+    const f = fakeChrome({ files: { "manifest.json": "not json", "src/a.js": "one", "src/a.css": "" } });
+    const d = create(f.chrome, f.fetchFn);
+    await d.check();
+    assert.ok(!f.session.devStamp, "no baseline from a broken folder");
   }
 
   // Web Store build: never active, even with the flag present.
