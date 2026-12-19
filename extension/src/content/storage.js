@@ -41,10 +41,11 @@ window.InboxKeys = window.InboxKeys || {};
     // landing tab. The user edits these from the gear in the tab bar.
     tabs: [
       { id: "inbox", name: "Inbox", type: "inbox", query: "" },
-      { id: "unread", name: "Unread", type: "search", query: "in:inbox is:unread" },
-      { id: "important", name: "Important", type: "search", query: "in:inbox is:important" },
-      { id: "starred", name: "Starred", type: "search", query: "in:inbox is:starred" },
-      { id: "attachments", name: "Attachments", type: "search", query: "in:inbox has:attachment" },
+      // The two splits cover the Inbox exactly: everything Important or
+      // Starred, and everything else. Both stay inbox-scoped so Archive clears
+      // them. More tabs come from the gear (presets or any Gmail search).
+      { id: "priority", name: "Important and Starred", type: "search", query: "in:inbox (is:important OR is:starred)" },
+      { id: "other", name: "Other", type: "search", query: "in:inbox -is:important -is:starred" },
     ],
   };
 

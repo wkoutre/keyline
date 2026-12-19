@@ -62,9 +62,10 @@
     { id: "expand-message", title: "Expand / collapse focused message", group: "Navigation", defaultKeys: ["o"], contexts: ["threadView"], fixed: false },
     { id: "expand-all", title: "Expand / collapse all messages", group: "Navigation", defaultKeys: ["Shift+O"], contexts: ["threadView"], fixed: true },
 
-    // Split-inbox tabs (engine special-cases Tab / Shift+Tab)
-    { id: "next-tab", title: "Next tab", group: "Tabs", defaultKeys: ["Tab"], contexts: ["inboxList"], fixed: true },
-    { id: "prev-tab", title: "Previous tab", group: "Tabs", defaultKeys: ["Shift+Tab"], contexts: ["inboxList"], fixed: true },
+    // Split-inbox tabs (engine special-cases Tab / Shift+Tab; ] and [ go
+    // through the ordinary matcher, list only, so a focused search box types them)
+    { id: "next-tab", title: "Next tab", group: "Tabs", defaultKeys: ["Tab", "]"], contexts: ["inboxList"], fixed: true },
+    { id: "prev-tab", title: "Previous tab", group: "Tabs", defaultKeys: ["Shift+Tab", "["], contexts: ["inboxList"], fixed: true },
 
     // Thread navigation (engine special-cases Escape)
     { id: "back-to-list", title: "Back to list", group: "Navigation", defaultKeys: ["Escape"], contexts: ["threadView"], fixed: true },

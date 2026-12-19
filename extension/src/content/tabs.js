@@ -326,13 +326,14 @@ window.InboxKeys = window.InboxKeys || {};
             <div class="inboxkeys-cfg-section-head">
               <div>
                 <div class="inboxkeys-cfg-section-title">Split inbox tabs</div>
-                <div class="inboxkeys-cfg-section-sub">Keep 4-6 tabs for daily triage. Use Gmail operators like <code>label:</code>, <code>is:</code>, <code>from:</code>, <code>has:</code>, <code>category:</code>.</div>
+                <div class="inboxkeys-cfg-section-sub">Keep 3 to 7 tabs for daily triage. Use Gmail operators like <code>label:</code>, <code>is:</code>, <code>from:</code>, <code>has:</code>, <code>category:</code>.</div>
               </div>
             </div>
             <div class="inboxkeys-cfg-list"></div>
+            <div class="inboxkeys-cfg-cap" role="status" hidden></div>
             <div class="inboxkeys-cfg-actions">
               <button class="inboxkeys-cfg-add">+ Add tab</button>
-              <button class="inboxkeys-cfg-reset">Reset defaults</button>
+              <button class="inboxkeys-cfg-reset">Reset to defaults</button>
             </div>
             <div class="inboxkeys-cfg-suggest-label">Presets</div>
             <div class="inboxkeys-cfg-suggest"></div>
@@ -459,7 +460,20 @@ window.InboxKeys = window.InboxKeys || {};
     function renderRows() {
       list.innerHTML = "";
       working.forEach((tab, i) => list.appendChild(rowFor(tab, i)));
+      renderCap();
       renderSuggestions();
+    }
+
+    // Soft cap: more tabs still save, the editor only says the bar is getting
+    // long (Tab and ] walk every tab, and the bar wraps on a narrow window).
+    function renderCap() {
+      const cap = cfg.querySelector(".inboxkeys-cfg-cap");
+      if (!cap) return;
+      const over = working.length > InboxKeys.tabs.SOFT_CAP;
+      cap.hidden = !over;
+      cap.textContent = over
+        ? `${working.length} tabs. Most people keep ${InboxKeys.tabs.SOFT_CAP} or fewer, so Tab and ] reach each one quickly.`
+        : "";
     }
 
     function effectiveShortcutKeys(cmd) {
@@ -634,7 +648,9 @@ window.InboxKeys = window.InboxKeys || {};
     }
 
     function addTab(name, query) {
-      const existing = working.findIndex((tab) => tab.type === "search" && norm(tab.query) === norm(query));
+      // A preset already in the list is focused instead of added twice. Blank
+      // rows ("+ Add tab") are always new: there is no search to compare yet.
+      const existing = norm(query) ? working.findIndex((tab) => tab.type === "search" && norm(tab.query) === norm(query)) : -1;
       if (existing >= 0) {
         focusRow(existing);
         InboxKeys.toast("Tab already added");
@@ -719,9 +735,7 @@ window.InboxKeys = window.InboxKeys || {};
     saveBtn.addEventListener("click", async () => {
       if (saveBtn.dataset.state) return; // already saving or saved
       if (shortcutRecording) cancelShortcutRecording(false);
-      const cleaned = working
-        .map((t) => ({ ...t, name: (t.name || "").trim() }))
-        .filter((t) => t.type === "inbox" || (t.name && (t.query || "").trim()));
+      const { tabs: cleaned, duplicates } = cleanTabs(working);
       const modal = cfg;
       saveBtn.dataset.state = "saving";
       saveBtn.setAttribute("aria-busy", "true");
@@ -742,6 +756,7 @@ window.InboxKeys = window.InboxKeys || {};
         return;
       }
       rebuild();
+      if (duplicates) InboxKeys.toast(`Removed ${duplicates} duplicate tab${duplicates === 1 ? "" : "s"}`);
       if (cfg !== modal) return; // closed while the write was in flight
       showSaved(saveBtn);
       savedCloseTimer = setTimeout(() => {
@@ -753,6 +768,30 @@ window.InboxKeys = window.InboxKeys || {};
       if (e.target === cfg) closeConfig();
     });
     document.addEventListener("keydown", onCfgKey, true);
+  }
+
+  // What Save keeps: trimmed names, no empty rows, and one tab per search
+  // (the first wins; queries compare case- and whitespace-insensitively).
+  function cleanTabs(list) {
+    const seen = new Set();
+    let duplicates = 0;
+    const tabs = [];
+    for (const t of list) {
+      const tab = { ...t, name: (t.name || "").trim() };
+      if (tab.type === "inbox") {
+        if (seen.has("#inbox")) { duplicates++; continue; }
+        seen.add("#inbox");
+        tabs.push(tab);
+        continue;
+      }
+      tab.query = (tab.query || "").trim();
+      if (!tab.name || !tab.query) continue;
+      const key = normQuery(tab.query);
+      if (seen.has(key)) { duplicates++; continue; }
+      seen.add(key);
+      tabs.push(tab);
+    }
+    return { tabs, duplicates };
   }
 
   function onCfgKey(e) {
@@ -841,5 +880,5 @@ window.InboxKeys = window.InboxKeys || {};
   }
 
   // savedCloseMs: how long the Save checkmark shows before the modal closes.
-  InboxKeys.tabs = { init, openConfig, navigate, list: tabs, next, prev, savedCloseMs: 800 };
+  InboxKeys.tabs = { init, openConfig, navigate, list: tabs, next, prev, cleanTabs, SOFT_CAP: 7, savedCloseMs: 800 };
 })();

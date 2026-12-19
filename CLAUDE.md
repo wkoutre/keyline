@@ -316,7 +316,7 @@ Live-testing safety: when testing against real Gmail, take no destructive action
 - Per-command key remapping via the options page (`keyOverrides` in storage); engine-special-cased keys are shown read-only.
 - Account switching g0 through g8 to /mail/u/N, with palette entries labelled by email for EVERY signed-in account (auto-enumerated from the OneGoogle bar on Gmail and shared to Calendar; see "Account enumeration"). Manual "Configure accounts…" remains as an override/fallback.
 - Calendar key: 0 opens a half-window calendar, 0 0 opens a new tab.
-- Split-inbox tab bar with a gear config modal. Each tab is a saved Gmail search driving the hash router. Tab and Shift+Tab cycle the tabs. Add/rename/remove, suggestion chips, persistence.
+- Split-inbox tab bar with a gear config modal. Each tab is a saved Gmail search driving the hash router. Tab / `]` and Shift+Tab / `[` cycle the tabs. Defaults: Inbox, Important and Starred, Other; "Reset to defaults" in the gear. Add/rename/remove, suggestion chips, persistence.
 - List cursor and multi-select over rows. Shift+Arrow is an anchor-based range (Shift+Down grows, Shift+Up shrinks and deselects the row it leaves).
 - Thread message navigation with j/k across message cards. Enter reply-alls. Escape exits an open reply first, then a second Escape goes back to the list. The colon key expands or collapses all messages.
 - "Verify Gmail selectors (smoke check)" in the palette: probes the `gmail.SEL` registry for the current surface, toasts a pass/fail summary, details in the console. First diagnostic step for any "key does nothing" report.
@@ -325,16 +325,9 @@ Live-testing safety: when testing against real Gmail, take no destructive action
 
 ## Pending work
 
-### 1. Split-inbox MVP polish (planned, not yet done)
+### 1. Split-inbox MVP polish (done)
 
-Most plumbing already exists in `tabs.js` (bar, hash navigation, active detection, config modal, persistence, Tab/Shift+Tab cycling). The agreed default tabs are NOT yet seeded; `storage.js` still ships `Inbox / Unread / Starred`. Remaining tasks:
-
-- Swap `DEFAULTS.tabs` in `storage.js` to the agreed three: Inbox (`type: inbox`), "Important and Starred" (`is:important OR is:starred`), and "Other" (`in:inbox -is:important -is:starred`). Everything past those three, users build themselves through the gear.
-- Add a "Reset to defaults" button in the config modal.
-- Add `[` and `]` as cycle keys alongside Tab and Shift+Tab (add to `keymap.js` and the engine).
-- Light save validation in the config modal: drop empty rows (done), dedupe, soft cap around seven with a hint.
-- Verify the "Other" catch-all query live so it truly equals inbox minus the splits.
-- The AI Auto-Label layer stays a later phase; it needs a model and a backend, so it is out of scope for this DOM-only, no-backend MVP.
+`DEFAULTS.tabs` ships the agreed split: Inbox, "Important and Starred" (`in:inbox (is:important OR is:starred)`) and "Other" (`in:inbox -is:important -is:starred`), so together the two splits cover the whole Inbox and both clear with Archive. Verified live Dec 2026 (18-conversation inbox): nothing missing, nothing outside the inbox, but 2 long conversations showed in BOTH splits, because Gmail matches `is:important` and its negation per MESSAGE ("Important because previous messages in the conversation were important" leaves later messages unmarked). `-label:important`, `-in:important`, `-{…}` and `NOT` all behave the same, and search has no conversation-level negation, so this overlap is Gmail's and cannot be removed with a query; do not hide rows client-side to fake it. Users who saved tabs keep theirs. The gear modal has "Reset to defaults", a soft-cap hint past `tabs.SOFT_CAP` (7; more still save), and Save runs `tabs.cleanTabs` (trims names, drops empty rows, keeps the first tab per search, case and whitespace insensitive, and toasts how many duplicates it dropped). `]` and `[` cycle tabs alongside Tab and Shift+Tab: they are extra `defaultKeys` on the fixed `next-tab` / `prev-tab` entries and go through the ordinary matcher, so they act only in `inboxList` (a focused search box types them, a thread leaves them to Gmail). The AI Auto-Label layer stays out of scope (no AI in Keyline for now).
 
 ### 2. Live smoke test (done, two layers)
 

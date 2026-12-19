@@ -275,6 +275,60 @@ async function flush() {
     w.close();
   }
 
+  // Split-inbox editor: Reset to defaults, the soft cap hint, and dedupe on Save.
+  {
+    const w = load();
+    const toasts = [];
+    w.InboxKeys.toast = (m) => toasts.push(m);
+    w.InboxKeys.tabs.savedCloseMs = 0;
+    const modal = openModal(w);
+    const names = () => [...modal.querySelectorAll(".inboxkeys-cfg-name")].map((i) => i.value);
+    assert.deepEqual(names(), ["Inbox", "Important and Starred", "Other"], "editor opens on the agreed defaults");
+    const cap = modal.querySelector(".inboxkeys-cfg-cap");
+    assert.equal(cap.hidden, true, "no cap hint at 3 tabs");
+
+    const add = modal.querySelector(".inboxkeys-cfg-add");
+    for (let i = 0; i < 5; i++) click(w, add); // 8 rows
+    assert.equal(cap.hidden, false, "hint shows past the soft cap");
+    assert.match(cap.textContent, /^8 tabs\. Most people keep 7 or fewer/);
+
+    const rows = () => [...modal.querySelectorAll(".inboxkeys-cfg-row")];
+    // Row 3: a duplicate of Other with different case and spacing. Row 4: a new tab.
+    input(w, rows()[3].querySelector(".inboxkeys-cfg-name"), "Other again");
+    input(w, rows()[3].querySelector(".inboxkeys-cfg-query"), "  IN:INBOX  -is:important -is:starred ");
+    input(w, rows()[4].querySelector(".inboxkeys-cfg-name"), "Clients");
+    input(w, rows()[4].querySelector(".inboxkeys-cfg-query"), "label:clients");
+
+    click(w, modal.querySelector(".inboxkeys-cfg-save"));
+    await new Promise((r) => setTimeout(r, 10));
+    const saved = w.InboxKeys.storage.get("tabs").map((t) => t.name);
+    assert.deepEqual(JSON.parse(JSON.stringify(saved)), ["Inbox", "Important and Starred", "Other", "Clients"], "empty rows dropped, duplicate search dropped, first kept");
+    assert.ok(toasts.includes("Removed 1 duplicate tab"), "Save says it removed the duplicate");
+
+    const modal2 = openModal(w);
+    assert.equal(modal2.querySelectorAll(".inboxkeys-cfg-row").length, 4);
+    click(w, modal2.querySelector(".inboxkeys-cfg-reset"));
+    assert.equal(modal2.querySelector(".inboxkeys-cfg-reset").textContent, "Reset to defaults");
+    assert.deepEqual([...modal2.querySelectorAll(".inboxkeys-cfg-name")].map((i) => i.value), ["Inbox", "Important and Starred", "Other"], "Reset to defaults restores the agreed three");
+    w.close();
+  }
+
+  // cleanTabs: pure rules Save applies.
+  {
+    const w = load();
+    const r = w.InboxKeys.tabs.cleanTabs([
+      { id: "inbox", name: " Inbox ", type: "inbox", query: "" },
+      { id: "a", name: "A", type: "search", query: "is:unread" },
+      { id: "b", name: "B", type: "search", query: "IS:UNREAD" },
+      { id: "c", name: "", type: "search", query: "is:starred" },
+      { id: "d", name: "D", type: "search", query: "   " },
+    ]);
+    assert.equal(JSON.stringify(r.tabs.map((t) => t.id)), '["inbox","a"]');
+    assert.equal(r.tabs[0].name, "Inbox", "names are trimmed");
+    assert.equal(r.duplicates, 1, "only true duplicates count, not empty rows");
+    w.close();
+  }
+
   // Reduced motion drops the morph and draw animation, not the checkmark.
   {
     const fs = require("node:fs");

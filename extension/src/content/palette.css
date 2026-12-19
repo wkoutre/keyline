@@ -370,6 +370,11 @@
 }
 .inboxkeys-cfg-del:hover:not(:disabled) { background: var(--ik-danger-bg); color: var(--ik-danger-text); }
 .inboxkeys-cfg-del:disabled { opacity: 0.35; cursor: default; }
+.inboxkeys-cfg-cap {
+  margin: 6px 14px 0; padding: 7px 10px; border-radius: var(--ik-radius-md);
+  background: var(--ik-accent-soft); color: var(--ik-text-muted); font-size: 12px; line-height: 1.4;
+}
+.inboxkeys-cfg-cap[hidden] { display: none; }
 .inboxkeys-cfg-actions {
   display: flex; align-items: center; gap: 8px; padding: 8px 14px;
 }

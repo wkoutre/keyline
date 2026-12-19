@@ -88,8 +88,16 @@ window.InboxKeys = window.InboxKeys || {};
     cmds.push({ id: "shortcuts", title: "Show keyboard shortcuts", kind: "nav", key: "?", run: showShortcuts });
     const T = InboxKeys.theme;
     if (T) {
+      // Mark the theme in use, like the Gmail palette does.
+      const cur = T.normalize(storage.get("theme"));
       for (const t of T.THEMES) {
-        cmds.push({ id: "theme:" + t.id, title: "Theme: " + T.label(t.id), kind: "theme", run: () => T.set(t.id, storage) });
+        cmds.push({
+          id: "theme:" + t.id,
+          title: "Theme: " + T.label(t.id),
+          kind: "theme",
+          current: t.id === cur,
+          run: () => T.set(t.id, storage),
+        });
       }
     }
     return cmds;
@@ -288,10 +296,10 @@ window.InboxKeys = window.InboxKeys || {};
         const label = document.createElement("span");
         label.textContent = c.title;
         li.appendChild(label);
-        if (c.kind === "add") {
+        if (c.kind === "add" || c.current) {
           const b = document.createElement("span");
           b.className = `${PREFIX}-badge`;
-          b.textContent = "add";
+          b.textContent = c.current ? "current" : "add";
           li.appendChild(b);
         }
         // Show the single-key shortcut (t/d/w/m/c) so it is discoverable.
