@@ -157,10 +157,15 @@ window.InboxKeys = window.InboxKeys || {};
     const jump = (commands.jumpCommands ? commands.jumpCommands() : []).filter(here);
     const tail = commands.queryCommands ? commands.queryCommands(q) : [];
     const ranked = rank([...registry, ...jump], new Set(recent.map((c) => c.id)));
-    // When nothing contains the query as typed, the hits are only fuzzy
-    // guesses: lead with "Search mail for …" so Enter runs the search.
-    const lq = q.toLowerCase();
-    const strong = ranked.some((c) => (c.matchText != null ? c.matchText : text(c)).toLowerCase().includes(lq));
+    // When no row contains every word of the query, the hits are only fuzzy
+    // guesses: lead with "Search mail for …" so Enter runs the search. Words,
+    // not the whole string: "theme mono" is a real hit on "Theme: Mono", and
+    // the colon must not hand Enter to a mail search.
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const strong = ranked.some((c) => {
+      const t = (c.matchText != null ? c.matchText : text(c)).toLowerCase();
+      return words.every((w) => t.includes(w));
+    });
     return strong ? [...ranked, ...tail] : [...tail, ...ranked];
   }
 

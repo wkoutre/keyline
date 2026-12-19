@@ -203,6 +203,34 @@ const click = (w, el) => el.dispatchEvent(new w.MouseEvent("click", { bubbles: t
     await rows.find((r) => r.id === "theme:mono").run();
     assert.equal(w.document.documentElement.getAttribute("data-inboxkeys-theme"), "mono");
     assert.equal(w.InboxKeys.storage.get("theme"), "mono");
+    // The theme in use is marked, like the Gmail palette's "current" hint.
+    const after = w.InboxKeys.gcalui.calendarCommands().filter((c) => c.kind === "theme");
+    assert.deepEqual(after.filter((r) => r.current).map((r) => r.id).join(","), "theme:mono", "only Mono is current");
+    w.InboxKeys.gcalui.openOverlay();
+    const items = [...w.document.querySelectorAll("li")];
+    const monoLi = items.find((li) => /Theme: Mono/.test(li.textContent));
+    assert.ok(monoLi && /current$/.test(monoLi.textContent), "Mono row shows a current badge");
+    const clayLi = items.find((li) => /Theme: Clay/.test(li.textContent));
+    assert.ok(clayLi && !/current/.test(clayLi.textContent), "other theme rows have no badge");
+  }
+
+  // Gmail palette: "theme mono" is a real hit on "Theme: Mono", so the row
+  // leads and the "Search mail for …" fallback goes last.
+  {
+    const w = gmail();
+    w.InboxKeys.palette.show();
+    const input = w.document.querySelector(".inboxkeys-input");
+    for (const q of ["theme mono", "Theme: Mono", "mono"]) {
+      input.value = q;
+      input.dispatchEvent(new w.Event("input", { bubbles: true }));
+      const first = w.document.querySelector(".inboxkeys-row .inboxkeys-row-title").textContent;
+      assert.equal(first, "Theme: Mono (Codex-inspired)", `"${q}" ranks the Mono row first`);
+    }
+    input.value = "zzqx";
+    input.dispatchEvent(new w.Event("input", { bubbles: true }));
+    const rows = [...w.document.querySelectorAll(".inboxkeys-row-title")].map((r) => r.textContent);
+    if (rows.length) assert.match(rows[0], /Search/i, "a query nothing contains still leads with the mail search");
+    w.InboxKeys.palette.hide();
   }
 
   // Options page: theme cards, click saves to chrome.storage.sync and applies.

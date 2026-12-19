@@ -86,6 +86,20 @@ function load(html, hash) {
   return w;
 }
 
+// The five tabs Keyline shipped before the agreed default split. Users who
+// saved them keep them, so the cycling and highlighting cases still run on them.
+function loadFiveTabs(html, hash) {
+  const w = load(html, hash);
+  w.InboxKeys.storage.cache.tabs = [
+    { id: "inbox", name: "Inbox", type: "inbox", query: "" },
+    { id: "unread", name: "Unread", type: "search", query: "in:inbox is:unread" },
+    { id: "important", name: "Important", type: "search", query: "in:inbox is:important" },
+    { id: "starred", name: "Starred", type: "search", query: "in:inbox is:starred" },
+    { id: "attachments", name: "Attachments", type: "search", query: "in:inbox has:attachment" },
+  ];
+  return w;
+}
+
 function press(w, key, opts = {}) {
   const target = opts.target || w.document.activeElement || w.document.body;
   const event = new w.KeyboardEvent("keydown", {
@@ -777,21 +791,55 @@ function wireList(w) {
   }
 }
 
-// Tab and Shift+Tab cycle split-inbox tabs only from the list context.
+// The agreed default split: Inbox, Important and Starred, Other. Tab / ]
+// walk forward, Shift+Tab / [ walk back, all wrapping.
 {
   const w = load(listFixture(), "#inbox");
+  const PRIORITY = "#search/in%3Ainbox%20(is%3Aimportant%20OR%20is%3Astarred)";
+  const OTHER = "#search/in%3Ainbox%20-is%3Aimportant%20-is%3Astarred";
+  assert.deepEqual(JSON.parse(JSON.stringify(w.InboxKeys.tabs.list().map((t) => t.name))), ["Inbox", "Important and Starred", "Other"], "default tabs");
 
   press(w, "Tab", { target: w.document.body });
-  assert.equal(w.location.hash, "#search/in%3Ainbox%20is%3Aunread", "Tab should move to the next split-inbox tab");
+  assert.equal(w.location.hash, PRIORITY, "Tab should move to the next split-inbox tab");
 
   press(w, "Tab", { target: w.document.body, shiftKey: true });
   assert.equal(w.location.hash, "#inbox", "Shift+Tab should move to the previous split-inbox tab");
+
+  let e = press(w, "]", { target: w.document.body });
+  assert.equal(e.defaultPrevented, true, "] is claimed in the list");
+  assert.equal(w.location.hash, PRIORITY, "] should move to the next tab");
+  press(w, "]", { target: w.document.body });
+  assert.equal(w.location.hash, OTHER, "] again reaches Other");
+  press(w, "]", { target: w.document.body });
+  assert.equal(w.location.hash, "#inbox", "] wraps back to Inbox");
+  press(w, "[", { target: w.document.body });
+  assert.equal(w.location.hash, OTHER, "[ wraps back to the last tab");
+  press(w, "[", { target: w.document.body });
+  assert.equal(w.location.hash, PRIORITY, "[ moves to the previous tab");
 }
+
+// [ and ] stay text in a focused search box, and Gmail's own keys in a thread.
+{
+  const w = load(listFixture(), "#inbox");
+  const search = w.document.querySelector('input[name="q"]');
+  w.InboxKeys.hotkeys.armSearchEditing();
+  search.focus();
+  const e = press(w, "]", { target: search });
+  assert.equal(e.defaultPrevented, false, "] types into the search box");
+  assert.equal(w.location.hash, "#inbox", "] in the search box does not switch tabs");
+}
+{
+  const w = load(threadFixture(), "#inbox/" + ID);
+  const e = press(w, "]", { target: w.document.body });
+  assert.equal(e.defaultPrevented, false, "] in a thread is left to Gmail");
+  assert.equal(w.location.hash, "#inbox/" + ID, "] in a thread does not switch tabs");
+}
+
 
 // Gmail can leave the search box focused on a visible list. Split-tab cycling
 // should still work because Tab is the user's tab-switching shortcut here.
 {
-  const w = load(listFixture(), "#inbox");
+  const w = loadFiveTabs(listFixture(), "#inbox");
   const search = w.document.querySelector('input[name="q"]');
   w.InboxKeys.hotkeys.armSearchEditing();
   search.focus();
@@ -805,7 +853,7 @@ function wireList(w) {
 // If Gmail reports searchFocused while a visible list is still on screen, Tab
 // should still cycle split-inbox tabs.
 {
-  const w = load('<input aria-label="Search mail" name="q" /><div role="main"><div role="checkbox"></div></div>', "#inbox");
+  const w = loadFiveTabs('<input aria-label="Search mail" name="q" /><div role="main"><div role="checkbox"></div></div>', "#inbox");
   const search = w.document.querySelector('input[name="q"]');
   search.focus();
 
@@ -819,7 +867,7 @@ function wireList(w) {
 // Native Gmail Important route should be treated as the Important split tab, so
 // active-state and Tab cycling both start from the tab the user is looking at.
 {
-  const w = load(listFixture(), "#imp");
+  const w = loadFiveTabs(listFixture(), "#imp");
 
   press(w, "Tab", { target: w.document.body });
 
@@ -830,7 +878,7 @@ function wireList(w) {
 // a current inbox-scoped search must still be recognized as that tab. Otherwise
 // Tab starts from Inbox and navigates to Unread again, appearing to do nothing.
 {
-  const w = load(listFixture(), "#search/in%3Ainbox%20is%3Aunread");
+  const w = loadFiveTabs(listFixture(), "#search/in%3Ainbox%20is%3Aunread");
   w.InboxKeys.storage.cache.tabs = [
     { id: "inbox", name: "Inbox", type: "inbox", query: "" },
     { id: "unread", name: "Unread", type: "search", query: "is:unread" },
@@ -847,7 +895,7 @@ function wireList(w) {
 // The tab bar should highlight Gmail's native Important route as Important, not
 // leave Inbox highlighted or no tab highlighted.
 {
-  const w = load(listFixture(), "#imp");
+  const w = loadFiveTabs(listFixture(), "#imp");
   w.InboxKeys.tabs.init();
 
   const active = Array.from(w.document.querySelectorAll(".inboxkeys-tab--active")).map((b) => b.textContent);
@@ -858,7 +906,7 @@ function wireList(w) {
 // The tab bar should also highlight an inbox-scoped query even if the stored
 // built-in tab query is the pre-migration value.
 {
-  const w = load(listFixture(), "#search/in%3Ainbox%20is%3Aunread");
+  const w = loadFiveTabs(listFixture(), "#search/in%3Ainbox%20is%3Aunread");
   w.InboxKeys.storage.cache.tabs = [
     { id: "inbox", name: "Inbox", type: "inbox", query: "" },
     { id: "unread", name: "Unread", type: "search", query: "is:unread" },
@@ -874,7 +922,7 @@ function wireList(w) {
 // Gmail sometimes leaves the useful route in the search box rather than the
 // hash. In that state, the matching split tab should highlight instead of Inbox.
 {
-  const w = load(listFixtureWithSearchValue("in:inbox has:attachment"), "#inbox");
+  const w = loadFiveTabs(listFixtureWithSearchValue("in:inbox has:attachment"), "#inbox");
   w.InboxKeys.tabs.init();
 
   const active = Array.from(w.document.querySelectorAll(".inboxkeys-tab--active")).map((b) => b.textContent);
@@ -886,7 +934,7 @@ function wireList(w) {
 // leave only a generic #search route. Preserve the extension's last split tab
 // so highlight and Tab cycling do not reset to Inbox during that repaint.
 {
-  const w = load(listFixture(), "#inbox");
+  const w = loadFiveTabs(listFixture(), "#inbox");
   const attachments = w.InboxKeys.tabs.list().find((tab) => tab.id === "attachments");
   w.InboxKeys.tabs.navigate(attachments);
   w.location.hash = "#search";
