@@ -264,37 +264,42 @@ jobs:
           cat "$RUNNER_TEMP/notes.md"
           gh release create "v${VERSION}" --verify-tag --title "Keyline ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
 
-  # A failed, timed-out or cancelled release must never be silent: 0.7.12 and
-  # 0.7.13 sat in a hung build for 6 hours and quietly never uploaded. Open (or
-  # comment on) a "release-failure" issue so the repo owner gets a GitHub
-  # notification with a link to the run. Holds no secrets and runs no code
-  # from the repo.
-  notify-failure:
+  # A failed, timed-out or cancelled publish must never be silent, and one that
+  # recovers must not leave an alarm behind: a failure opens (or comments on)
+  # one "release-failure" issue with a link to the run, and the next run that
+  # publishes, or finds the store up to date, closes it. Holds no secrets and
+  # runs no code from the repo.
+  report:
     needs: [bump, build, publish, release-notes]
-    if: >-
-      always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      - name: Open or update the release-failure issue
+      - name: Open, update or close the release-failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          PUBLISHED: ${{ needs.publish.result == 'success' }}
           RESULTS: bump=${{ needs.bump.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }} release-notes=${{ needs.release-notes.result }}
         run: |
           set -euo pipefail
-          gh label create release-failure --color B60205 \
-            --description "Chrome Web Store publish run failed" 2>/dev/null || true
-          body="Publish run failed (${EVENT}): ${RESULTS}
+          num=$(gh issue list --label release-failure --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$FAILED" = true ]; then
+            body="Publish run failed (${EVENT}): ${RESULTS}
 
           ${RUN_URL}"
-          num=$(gh issue list --label release-failure --state open --limit 1 --json number --jq '.[0].number // empty')
-          if [ -n "$num" ]; then
-            gh issue comment "$num" --body "$body"
-          else
-            gh issue create --title "Chrome Web Store publish failed" --label release-failure --body "$body"
+            if [ -n "$num" ]; then
+              gh issue comment "$num" --body "$body"
+            else
+              gh label create release-failure --color B60205 \
+                --description "Chrome Web Store publish run failed" 2>/dev/null || true
+              gh issue create --title "Chrome Web Store publish failed" --label release-failure --body "$body"
+            fi
+          elif [ "$PUBLISHED" = true ] && [ -n "$num" ]; then
+            gh issue close "$num" --comment "Publishing works again: ${RUN_URL}"
           fi

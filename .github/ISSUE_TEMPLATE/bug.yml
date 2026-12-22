@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in Keyline broke or did the wrong thing.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: For security problems, use the Security tab's private report instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Leave out anything private.
+    validations:
+      required: true
+  - type: input
+    id: verify
+    attributes:
+      label: Verify Gmail selectors
+      description: Press Cmd+K in Gmail, run "Verify Gmail selectors (smoke check)", and paste what it says.
+  - type: input
+    id: version
+    attributes:
+      label: Keyline version
+      description: On chrome://extensions.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and system
+      placeholder: "Chrome 143 on macOS 27"
+    validations:
+      required: true
