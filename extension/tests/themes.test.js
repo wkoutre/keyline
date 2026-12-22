@@ -186,7 +186,9 @@ const click = (w, el) => el.dispatchEvent(new w.MouseEvent("click", { bubbles: t
     click(w, cfg3.querySelector('.inboxkeys-theme-card[data-theme="clay"]'));
     w.InboxKeys.tabs.savedCloseMs = 0;
     click(w, cfg3.querySelector(".inboxkeys-cfg-save"));
-    await new Promise((r) => setTimeout(r, 10));
+    // The modal closes on a timer after the save; a fixed wait lost that race on a slow runner.
+    const deadline = Date.now() + 5000;
+    while (w.document.querySelector(".inboxkeys-cfg") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
     assert.equal(w.InboxKeys.storage.get("theme"), "clay", "Save keeps it");
     assert.equal(attr(w), "clay", "and it stays applied after the modal closes");
     assert.equal(w.__writes.pop().theme, "clay", "persisted with the other settings");

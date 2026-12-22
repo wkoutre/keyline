@@ -103,10 +103,10 @@ No build step. Edit a file, refresh the extension card, reload Gmail.
 ```bash
 cd extension
 npm install        # jsdom, dev only
-npm test           # 9 suites: unit, context classifier, full keyboard integration
+npm test           # unit, context classifier, full keyboard integration
 ```
 
-Read `CLAUDE.md` for the working guide (architecture, fragile areas, conventions) and `extension/SMOKE.md` for the live smoke test setup.
+Read `AGENTS.md` for the working guide (architecture, fragile areas, conventions) and `extension/SMOKE.md` for the live smoke test setup.
 
 ## Limitations
 
