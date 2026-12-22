@@ -110,7 +110,7 @@ Read `AGENTS.md` for the working guide (architecture, fragile areas, conventions
 
 ## Limitations
 
-- English Gmail UIs only for label-matched actions today. Navigation works in any locale; translating the label strings in `gmail.js` is a welcome contribution.
+- English Gmail UIs only for label-matched actions today. Navigation works in any locale; to help with yours, [open an issue](https://github.com/wkoutre/keyline/issues/new/choose) with the label strings from `gmail.js` translated.
 - Gmail redesigns can still move things. The verify command and the smoke test exist to make those one-minute fixes instead of mysteries.
 - The half-screen calendar needs pop-ups allowed for `mail.google.com`.
 

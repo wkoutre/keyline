@@ -67,7 +67,9 @@ def git(*args, cwd=ROOT):
 def shipped_patterns(root=ROOT):
     """The publish workflow's push paths: what the store zip holds."""
     text = (root / WORKFLOW).read_text()
-    m = re.search(r"^\s*push:\s*\n(?:\s*(?!paths:)\S.*\n|\s*#.*\n)*?\s*paths:\s*\n((?:\s*-\s*.+\n)+)", text, re.M)
+    # Matched line by line: \s also crosses line ends, which gave the search
+    # many ways to fail on one file (a slow regex, CodeQL py/redos).
+    m = re.search(r"^[ \t]*push:[ \t]*\n(?:(?![ \t]*paths:).*\n)*?[ \t]*paths:[ \t]*\n((?:[ \t]*-.+\n)+)", text, re.M)
     if not m:
         sys.exit(f"gen-changelog: couldn't find push paths in {WORKFLOW}. If they moved, teach scripts/gen-changelog.py where they are.")
     out = []
