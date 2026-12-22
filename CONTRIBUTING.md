@@ -1,6 +1,6 @@
 # Contributing to Keyline
 
-Issues and pull requests are welcome. [AGENTS.md](AGENTS.md) explains how the code is laid out and what is easy to get wrong; it is written for coding agents and reads fine for people.
+Issues are welcome: [open one](https://github.com/wkoutre/keyline/issues/new/choose) for a bug or an idea. Only the maintainer's account can open pull requests here, but the code is MIT licensed, so you can fork it. [AGENTS.md](AGENTS.md) explains how the code is laid out and what is easy to get wrong; it is written for coding agents and reads fine for people.
 
 ## Build and test
 
