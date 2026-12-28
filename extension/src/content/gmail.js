@@ -1147,7 +1147,7 @@ window.InboxKeys = window.InboxKeys || {};
     const id = threadIdIn(h);
     const subject = h ? (h.textContent || "").trim() : "";
     if (id) return { id, subject };
-    const seg = String(location.hash || "").split("/").pop();
+    const seg = InboxKeys.hashutil.route(location.hash).split("/").pop();
     return seg && InboxKeys.hashutil && InboxKeys.hashutil.hashIsThread(location.hash) ? { id: seg, subject } : null;
   }
 
@@ -1331,9 +1331,16 @@ window.InboxKeys = window.InboxKeys || {};
     return focused || editors[editors.length - 1] || null;
   }
 
+  // A message window (docked, minimized or full screen) is a dialog; a reply
+  // inside the conversation is not.
+  function composeWindowOf(body) {
+    return (body && body.closest('[role="dialog"]')) || null;
+  }
+
   function threadReplyBody() {
     if (!inThread()) return null;
-    return composeBody();
+    const body = composeBody();
+    return composeWindowOf(body) ? null : body;
   }
 
   function hasOpenThreadReply() {
@@ -1811,23 +1818,26 @@ window.InboxKeys = window.InboxKeys || {};
   function exitReply() {
     const body = threadReplyBody();
     const surface = composeSurface(body);
+    // The reply's own control: in its surface, else anywhere on the page but in
+    // a message window. A draft minimized below the conversation has the same
+    // buttons, and Escape in the reply must never close or discard that one.
+    const own = (patterns) =>
+      (surface && labeledButton(patterns, surface)) ||
+      visibleControls().find((el) => !composeWindowOf(el) && patterns.some((p) => p.test(buttonLabel(el)))) ||
+      null;
     if (body && isComposeEmpty(body)) {
-      const discard =
-        labeledButton([/^Discard draft/i, /^Discard$/i], surface || document) ||
-        labeledButton([/^Discard draft/i, /^Discard$/i]);
+      const discard = own([/^Discard draft/i, /^Discard$/i]);
       if (discard) return realClick(discard);
     }
-    const close =
-      labeledButton([/^Save & close/i, /^Minimize/i], surface || document) ||
-      exactButton("Save & close");
-    if (close) return realClick(close); // already a pop-out window
-    const pop =
-      labeledButton([/^Pop out reply/i, /^Pop out/i], surface || document) ||
-      exactButton("Pop out reply");
+    const close = own([/^Save & close/i, /^Minimize/i]);
+    if (close) return realClick(close);
+    const pop = own([/^Pop out reply/i, /^Pop out/i]);
     if (pop) {
+      const closers = () => Array.from(document.querySelectorAll('[aria-label="Save & close"], [data-tooltip="Save & close"]')).filter(isVisible);
+      const others = new Set(closers()); // drafts already open in a window
       realClick(pop);
       setTimeout(() => {
-        const c = exactButton("Save & close");
+        const c = closers().find((el) => !others.has(el));
         if (c) realClick(c);
       }, 160);
       return true;
@@ -1973,7 +1983,11 @@ window.InboxKeys = window.InboxKeys || {};
     ).filter((d) => isShowing(d) && !(d.closest && d.closest(".inboxkeys-overlay"))); // our own palette is paletteOpen above, never a Gmail modal
     const body = composeBody();
     for (const d of dialogs) {
-      if (body && d.contains(body)) continue; // compose dialog handled below
+      // A message window is not a modal: an open one is handled below, and a
+      // minimized one is only a bar at the bottom of the page. Its editor stays
+      // in the DOM at 0x0 (verified live, Dec 2026), so look for the marker
+      // itself, not for a visible editor.
+      if (d.querySelector(SEL.composeBodyMarked) || (body && d.contains(body))) continue;
       if (inThread() && attachmentPreviewDialog() === d) return "attachmentPreview";
       return "modalOpen";
     }
@@ -1984,7 +1998,7 @@ window.InboxKeys = window.InboxKeys || {};
     if (active && active.isContentEditable && active.closest('[aria-label="Message Body"], [g_editable="true"], [contenteditable="true"][role="textbox"]')) {
       return "compose";
     }
-    if (body && !inThread()) return "compose";
+    if (body && (!inThread() || composeWindowOf(body))) return "compose";
 
     // 4) Thread view: in a thread AND a rendered message present. This must win
     // over stale Gmail search focus after submitting a search query. The

@@ -109,7 +109,7 @@ window.InboxKeys = window.InboxKeys || {};
 
   // Current search query from the hash, stripping any trailing thread id.
   function currentQuery() {
-    const parts = (location.hash || "").replace(/^#/, "").split("/");
+    const parts = InboxKeys.hashutil.route(location.hash).replace(/^#/, "").split("/");
     if (parts[0] !== "search") return searchBoxQuery() || null;
     try {
       return decodeURIComponent(parts[1] || "") || searchBoxQuery() || null;
@@ -129,7 +129,7 @@ window.InboxKeys = window.InboxKeys || {};
   }
 
   function activeTabId() {
-    const h = location.hash || "#inbox";
+    const h = InboxKeys.hashutil.route(location.hash) || "#inbox";
     const q = currentQuery();
     if ((h === "" || h === "#" || /^#inbox(\b|\/|$)/.test(h)) && !normQuery(q)) return "inbox";
     for (const tab of tabs()) {

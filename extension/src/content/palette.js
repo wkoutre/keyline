@@ -12,6 +12,7 @@ window.InboxKeys = window.InboxKeys || {};
   let chooseItems = null; // non-null → one-shot picker mode over these items instead of the command registry
   let chooseDynamic = null; // picker mode: (query) => extra rows built from what was typed, listed first
   let openCtx = null; // Gmail context captured when the palette opened
+  let writing = null; // the text field that had the keyboard when the palette opened: { el, range }
 
   // Only offer commands that can act where the palette was opened: "Reply" in
   // the inbox list or "Archive" in Settings could only fail. Commands carry the
@@ -86,7 +87,9 @@ window.InboxKeys = window.InboxKeys || {};
     results = root.querySelector(".inboxkeys-results");
 
     root.addEventListener("mousedown", (e) => {
-      if (e.target === root) hide();
+      if (e.target !== root) return;
+      e.preventDefault(); // the click must not take the focus hide() gives back
+      hide();
     });
     input.addEventListener("input", () => render());
     input.addEventListener("keydown", onKeydown);
@@ -219,6 +222,10 @@ window.InboxKeys = window.InboxKeys || {};
     const cmd = items[i];
     if (!cmd) return;
     const fromRegistry = !chooseItems;
+    // Back to a draft, but not to the search box: Gmail leaves focus there after
+    // a search, and it would take the shortcuts typed on the page a command opens.
+    const G = InboxKeys.gmail;
+    if (writing && G && writing.el.matches(G.SEL.searchInput)) writing = null;
     hide();
     if (fromRegistry && commands.remember) commands.remember(cmd);
     if (fromRegistry && InboxKeys.share) InboxKeys.share.count();
@@ -233,8 +240,34 @@ window.InboxKeys = window.InboxKeys || {};
     }, 30);
   }
 
+  // The palette takes the keyboard from whatever was being typed in. Remember
+  // that field and where the caret was, so hide() can give both back: with
+  // focus left on the page, the rest of the sentence ran as shortcuts (it
+  // archived mail).
+  function rememberWriting() {
+    const el = document.activeElement;
+    if (!InboxKeys.hotkeys.isEditable(el) || el === input) return null;
+    const sel = document.getSelection();
+    const range = sel && sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+    return { el, range };
+  }
+
+  function resumeWriting() {
+    const was = writing;
+    writing = null;
+    if (!was || !was.el.isConnected) return;
+    was.el.focus({ preventScroll: true });
+    // Inputs keep their own caret. A rich text editor loses it: focus() alone
+    // puts it at the start of the message.
+    if (!was.range || !was.el.contains(was.range.commonAncestorContainer)) return;
+    const sel = document.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(was.range);
+  }
+
   function openWith(placeholder, promptLabel) {
     build();
+    if (!open) writing = rememberWriting();
     open = true;
     root.classList.add("inboxkeys-overlay--open");
     input.placeholder = placeholder;
@@ -292,12 +325,13 @@ window.InboxKeys = window.InboxKeys || {};
   }
 
   function hide() {
-    if (!root) return;
+    if (!root || !open) return;
     open = false;
     chooseItems = null;
     chooseDynamic = null;
     root.classList.remove("inboxkeys-overlay--open");
     input.blur();
+    resumeWriting();
   }
 
   function toggle() {

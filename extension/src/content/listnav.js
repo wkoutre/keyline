@@ -9,6 +9,9 @@
 window.InboxKeys = window.InboxKeys || {};
 
 (function () {
+  // The page Gmail is on, without the open draft Gmail tacks on to the hash.
+  const route = () => InboxKeys.hashutil.route(location.hash);
+
   const { gmail } = InboxKeys;
   const CURSOR_CLASS = "inboxkeys-cursor";
   let cursor = -1;
@@ -130,14 +133,14 @@ window.InboxKeys = window.InboxKeys || {};
   // nothing moves. Re-pinning a couple of times covers Gmail's post-load
   // re-render settling the scroll back down.
   function page(dir) {
-    const before = location.hash;
+    const before = route();
     const ok = dir > 0 ? gmail.nextPage() : gmail.prevPage();
     const pinTop = () => {
       gmail.listScrollTop();
       focusEdge(-1);
     };
     waitFor(
-      () => (location.hash !== before && rows().length ? true : null),
+      () => (route() !== before && rows().length ? true : null),
       () => {
         pinTop();
         setTimeout(pinTop, 120);
@@ -227,7 +230,7 @@ window.InboxKeys = window.InboxKeys || {};
     const row = cursorRow();
     if (!row) return;
     const target = row.querySelector('.xS, .bog, span[data-thread-id], [role="link"]') || row;
-    pendingReturnState = captureReturnState(location.hash || "#inbox", row);
+    pendingReturnState = captureReturnState(route() || "#inbox", row);
     gmail.realClick(target);
     setTimeout(() => {
       if (pendingReturnState && !InboxKeys.hashutil.hashIsThread(location.hash || "")) {
@@ -653,7 +656,7 @@ window.InboxKeys = window.InboxKeys || {};
   // still starts the cursor over.
   let returnState = null; // { parent, cursor, scrollTop }
   let pendingReturnState = null;
-  let lastHash = location.hash;
+  let lastHash = route();
 
   // The opened conversation's id, read straight off its list row. Used to re-find
   // the same row on return even if the list shifted (new mail) while we were in
@@ -726,7 +729,7 @@ window.InboxKeys = window.InboxKeys || {};
       const i = r.indexOf(row);
       if (i < 0) return;
       cursor = i;
-      pendingReturnState = captureReturnState(location.hash || "#inbox", row);
+      pendingReturnState = captureReturnState(route() || "#inbox", row);
     },
     true
   );
@@ -810,7 +813,8 @@ window.InboxKeys = window.InboxKeys || {};
 
   window.addEventListener("hashchange", () => {
     const prev = lastHash;
-    const now = location.hash;
+    const now = route();
+    if (now === prev) return; // a draft was opened, saved or closed: same page
     lastHash = now;
     const { hashutil } = InboxKeys;
     const adv = advance && advance.parent === now && Date.now() <= advance.until ? advance : null;

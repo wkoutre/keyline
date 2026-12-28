@@ -3,7 +3,7 @@
 // (#search/<query>/<thread-id>) was reported as "not a thread", so arrow keys,
 // j/k, e, Enter, Escape all went dead until the search box was cleared.
 const assert = require("node:assert/strict");
-const { hashIsThread, parentHash } = require("../src/shared/hashutil.js");
+const { hashIsThread, parentHash, route } = require("../src/shared/hashutil.js");
 
 // A real id observed live in Gmail (32 chars). Used everywhere so the tests
 // exercise the actual token shape, not a toy stand-in.
@@ -68,5 +68,14 @@ assert.equal(parentHash("#"), "#");
 const openedFromSearch = "#search/adam/" + ID;
 assert.equal(hashIsThread(openedFromSearch), true, "Escape only fires back() when this is a thread");
 assert.equal(parentHash(openedFromSearch), "#search/adam", "Escape lands back on the search results, not #inbox");
+
+// ---- an open message window: Gmail adds its draft to every hash ----
+assert.equal(hashIsThread("#inbox/" + ID + "?compose=new"), true);
+assert.equal(hashIsThread("#inbox/" + ID + "?compose=CllgCJZbkLqrTSfGhJk"), true);
+assert.equal(hashIsThread("#inbox?compose=CllgCJZbkLqrTSfGhJkCllgCJZb"), false);
+assert.equal(parentHash("#search/adam/" + ID + "?compose=new"), "#search/adam");
+assert.equal(parentHash("#inbox?compose=new"), "#inbox");
+assert.equal(route("#search/what%3Fcompose%3Dx?compose=new"), "#search/what%3Fcompose%3Dx", "only the tail goes, not the query");
+assert.equal(route("#label/Clients"), "#label/Clients");
 
 console.log("hashutil tests passed");

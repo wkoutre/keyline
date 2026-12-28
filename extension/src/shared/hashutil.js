@@ -33,8 +33,17 @@
   // trusts this, so even a freak long single-word query cannot fake a thread.
   const THREAD_ID = /^[A-Za-z0-9_-]{20,}$/;
 
+  // While a message window is open, minimized included, Gmail keeps its draft at
+  // the end of the hash of whatever page is showing (verified live, Dec 2026):
+  //   #inbox?compose=new    #inbox/<thread-id>?compose=<draft-id>
+  // and puts it back by itself after every navigation. It says nothing about
+  // the page, so anything that reads the hash reads it without that tail.
+  function route(hash) {
+    return String(hash || "").replace(/\?(?:[^/]*&)?compose=[^/]*$/, "");
+  }
+
   function lastSegment(hash) {
-    const h = String(hash || "");
+    const h = route(hash);
     const slash = h.lastIndexOf("/");
     return slash < 1 ? null : h.slice(slash + 1);
   }
@@ -49,10 +58,10 @@
   //   #inbox/<id> -> #inbox,  #search/<q>/<id> -> #search/<q>
   // Not a thread (already a list) -> returned unchanged; empty -> #inbox.
   function parentHash(hash) {
-    const h = String(hash || "");
+    const h = route(hash);
     if (!hashIsThread(h)) return h.startsWith("#") ? h : "#inbox";
     return h.slice(0, h.lastIndexOf("/")) || "#inbox";
   }
 
-  return { hashIsThread, parentHash };
+  return { hashIsThread, parentHash, route };
 });
