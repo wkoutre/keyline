@@ -111,6 +111,15 @@ const cursorRow = (w) => (w.document.querySelector(".inboxkeys-cursor") || {}).i
     press(w, "Enter");
     assert.equal(w.document.activeElement, w.document.body);
   }
+  // A search was just submitted and Gmail left focus in its box: the results
+  // list gets the keys, not the box.
+  {
+    const w = load(LIST, "#search/adam");
+    w.document.querySelector('input[name="q"]').focus();
+    cmdK(w);
+    press(w, "Escape");
+    assert.equal(w.document.activeElement, w.document.body);
+  }
   // The draft went away while the palette was open: nothing to go back to.
   {
     const w = load(THREAD, "#inbox/" + ID);
@@ -125,8 +134,15 @@ const cursorRow = (w) => (w.document.querySelector(".inboxkeys-cursor") || {}).i
     const w = load(THREAD, "#inbox/" + ID);
     caret(w, "reply", 4);
     w.InboxKeys.accounts.openConfig();
-    assert.equal(press(w, "a").defaultPrevented, true);
-    assert.ok(w.document.activeElement.closest(".inboxkeys-cfg-overlay"), "the settings take the keyboard");
+    for (const key of "hi there") assert.equal(press(w, key).defaultPrevented, true);
+    assert.ok(w.document.querySelector(".inboxkeys-cfg-overlay"), "typing does not press the settings' buttons");
+    assert.deepEqual(w.__clicked, []);
+    press(w, "Escape");
+    assert.equal(w.document.querySelector(".inboxkeys-cfg-overlay"), null);
+    assert.equal(w.document.activeElement.id, "reply", "closing the settings leaves the draft with the keyboard");
+    w.InboxKeys.accounts.openConfig();
+    press(w, "Tab");
+    assert.ok(w.document.activeElement.closest(".inboxkeys-cfg-overlay"), "Tab moves into the settings");
     const field = w.document.querySelector(".inboxkeys-cfg-overlay input");
     field.focus();
     assert.equal(press(w, "a").defaultPrevented, false, "its own fields still take typing");
@@ -175,6 +191,31 @@ const cursorRow = (w) => (w.document.querySelector(".inboxkeys-cursor") || {}).i
     $(w, "reply").focus();
     press(w, "Escape");
     assert.ok(!w.__clicked.includes("draft-close") && !w.__clicked.includes("draft-discard"), "the minimized draft is left alone");
+  }
+  // Nor is it about anything in the mail being read.
+  {
+    const mail = '<a id="link" href="#x">Minimize your taxes</a><a id="link2" aria-label="Save & close" href="#x">x</a>';
+    const w = load(THREAD.replace(">message<", ">" + mail + "<"), "#inbox/" + ID);
+    $(w, "reply").focus();
+    press(w, "Escape");
+    assert.deepEqual(w.__clicked, []);
+  }
+  // Saving the draft keeps the message cursor of the conversation above it.
+  {
+    const two = THREAD.replace('<div role="listitem">', '<div role="listitem" id="first"><div class="gE">h</div><div class="a3s" data-message-id="m0">m</div></div><div role="listitem">');
+    const w = load(two + draft(true), `#inbox/${ID}?compose=new`);
+    await tick(20);
+    press(w, "ArrowUp");
+    assert.equal(w.InboxKeys.threadnav.currentCard().id, "first");
+    w.location.hash = `#inbox/${ID}?compose=CllgCJZbkLqrTSfGhJk`;
+    await tick(20);
+    assert.equal(w.InboxKeys.threadnav.currentCard().id, "first");
+  }
+  // A docked Chat box is not a message window: the conversation keeps its keys.
+  {
+    const chat = '<div role="dialog"><div contenteditable="true" role="textbox" aria-label="History is on"></div></div>';
+    const w = load(THREAD.replace(/<div id="inline">.*\n/, "") + chat, "#inbox/" + ID);
+    assert.equal(w.InboxKeys.gmail.getContext(), "threadView");
   }
   // An OPEN message window still turns the shortcuts off, over a list or a conversation.
   for (const [html, hash] of [[LIST, "#inbox?compose=new"], [THREAD, `#inbox/${ID}?compose=new`]]) {

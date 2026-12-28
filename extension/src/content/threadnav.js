@@ -229,7 +229,14 @@ window.InboxKeys = window.InboxKeys || {};
     cursorEl = null;
   }
 
-  window.addEventListener("hashchange", reset);
+  // Another page: start over. A draft being saved changes only the tail Gmail
+  // keeps on the hash, and the conversation is still the same one.
+  let page = InboxKeys.hashutil.route(location.hash);
+  window.addEventListener("hashchange", () => {
+    const now = InboxKeys.hashutil.route(location.hash);
+    if (now !== page) reset();
+    page = now;
+  });
 
   InboxKeys.threadnav = { move, moveArrow, toggleFocused, replyAllFocused, activateFocused, toggle, expandAllToggle, currentCard, hiddenMessageControls, reset };
 })();

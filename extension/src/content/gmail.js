@@ -1331,10 +1331,12 @@ window.InboxKeys = window.InboxKeys || {};
     return focused || editors[editors.length - 1] || null;
   }
 
-  // A message window (docked, minimized or full screen) is a dialog; a reply
-  // inside the conversation is not.
-  function composeWindowOf(body) {
-    return (body && body.closest('[role="dialog"]')) || null;
+  // The message window (docked, minimized or full screen) an element is in. It
+  // is a dialog with a subject field; a reply inside the conversation is no
+  // dialog, and a docked Chat box has no subject.
+  function composeWindowOf(el) {
+    const d = el && el.closest('[role="dialog"]');
+    return d && d.querySelector('input[name="subjectbox"]') ? d : null;
   }
 
   function threadReplyBody() {
@@ -1818,20 +1820,22 @@ window.InboxKeys = window.InboxKeys || {};
   function exitReply() {
     const body = threadReplyBody();
     const surface = composeSurface(body);
-    // The reply's own control: in its surface, else anywhere on the page but in
-    // a message window. A draft minimized below the conversation has the same
-    // buttons, and Escape in the reply must never close or discard that one.
-    const own = (patterns) =>
-      (surface && labeledButton(patterns, surface)) ||
-      visibleControls().find((el) => !composeWindowOf(el) && patterns.some((p) => p.test(buttonLabel(el)))) ||
-      null;
+    // The reply's own control: in its surface, else a labelled one elsewhere on
+    // the page. Never one in a message window (a draft minimized below the
+    // conversation has the same buttons, and Escape in the reply must not close
+    // or discard that one), and never the mail's own content.
+    const inReply = (patterns) => (surface && labeledButton(patterns, surface)) || null;
+    const onPage = (label) =>
+      Array.from(document.querySelectorAll(`[aria-label^="${label}"], [data-tooltip^="${label}"]`))
+        .filter(isVisible)
+        .find((el) => !composeWindowOf(el) && !el.closest(SEL.messageBody)) || null;
     if (body && isComposeEmpty(body)) {
-      const discard = own([/^Discard draft/i, /^Discard$/i]);
+      const discard = inReply([/^Discard draft/i, /^Discard$/i]) || onPage("Discard draft");
       if (discard) return realClick(discard);
     }
-    const close = own([/^Save & close/i, /^Minimize/i]);
+    const close = inReply([/^Save & close/i, /^Minimize/i]) || onPage("Save & close");
     if (close) return realClick(close);
-    const pop = own([/^Pop out reply/i, /^Pop out/i]);
+    const pop = inReply([/^Pop out reply/i, /^Pop out/i]) || onPage("Pop out reply");
     if (pop) {
       const closers = () => Array.from(document.querySelectorAll('[aria-label="Save & close"], [data-tooltip="Save & close"]')).filter(isVisible);
       const others = new Set(closers()); // drafts already open in a window

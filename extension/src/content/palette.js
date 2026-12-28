@@ -255,7 +255,7 @@ window.InboxKeys = window.InboxKeys || {};
   function resumeWriting() {
     const was = writing;
     writing = null;
-    if (!was || !was.el.isConnected) return;
+    if (!was || !was.el.isConnected || InboxKeys.hotkeys.isLeftoverSearchFocus(was.el)) return;
     was.el.focus({ preventScroll: true });
     // Inputs keep their own caret. A rich text editor loses it: focus() alone
     // puts it at the start of the message.
