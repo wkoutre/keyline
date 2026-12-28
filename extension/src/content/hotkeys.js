@@ -40,6 +40,12 @@ window.InboxKeys = window.InboxKeys || {};
     return /^#search\//.test(location.hash || "");
   }
 
+  // Gmail leaves focus in the search box after a search is submitted. Nobody is
+  // typing there then; the list under it is what the keys are for.
+  function isLeftoverSearchFocus(el) {
+    return isSearchInput(el) && isSubmittedSearchView() && !searchEditing;
+  }
+
   function hasListSelection() {
     return !!(listnav && listnav.selectedRows && listnav.selectedRows().length);
   }
@@ -329,7 +335,18 @@ window.InboxKeys = window.InboxKeys || {};
     // on a focused settings button opened a conversation behind the modal).
     // Tab, Enter and Space keep their default so the modal's buttons work.
     if (keylineModalOpen()) {
-      if (isEditable(e.target) || e.key === "Escape" || e.metaKey || e.ctrlKey) return;
+      if (e.key === "Escape") return;
+      if (isEditable(e.target)) {
+        if (e.target.closest(".inboxkeys-cfg-overlay")) return;
+        // Opened from the palette while writing: the draft behind the modal
+        // keeps the keyboard for when the modal closes, but nothing may be
+        // typed into it unseen. Tab moves into the modal.
+        consume(e);
+        const first = e.key === "Tab" && document.querySelector(".inboxkeys-cfg-overlay button, .inboxkeys-cfg-overlay input");
+        if (first) first.focus();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey) return;
       if (typeof e.key === "string" && e.key.length === 1 && e.key !== " ") e.preventDefault();
       e.stopPropagation();
       return;
@@ -567,5 +584,5 @@ window.InboxKeys = window.InboxKeys || {};
     searchEditing = true;
   }
 
-  InboxKeys.hotkeys = { install, armSearchEditing };
+  InboxKeys.hotkeys = { install, armSearchEditing, isEditable, isLeftoverSearchFocus };
 })();

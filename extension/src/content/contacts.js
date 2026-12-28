@@ -126,7 +126,7 @@ window.InboxKeys = window.InboxKeys || {};
         if (v) ids.add(v);
       }
     }
-    const hash = String(location.hash || "");
+    const hash = InboxKeys.hashutil.route(location.hash);
     const last = hash.split("/").pop();
     if (last) ids.add(last);
     return { ids, subject: h ? clean(h.textContent) : "" };

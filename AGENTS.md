@@ -112,8 +112,9 @@ The keyboard engine gates every shortcut by the current Gmail context so a bindi
 paletteOpen > modalOpen > compose > threadView > inboxList > searchFocused > unknown
 ```
 
-Two subtleties that caused regressions:
+Subtleties that caused regressions:
 
+- A message window is `role="dialog"` but never `modalOpen`. Open, over a list or a conversation, it is `compose`. Minimized, it is a 328x40 bar whose editor stays in the DOM at 0x0, and it must not count at all: `getContext` skips every dialog holding a `SEL.composeBodyMarked` editor, visible or not. Its buttons are still on screen, so `exitReply` never takes a control inside a message window. `composeWindowOf` tells a message window from a docked Chat box by its subject field.
 - `threadView` requires both `inThread()` true AND a rendered message in the DOM, and is checked before `searchFocused`. After a Gmail search, Gmail often leaves focus in the search input even while you read a thread, so a stale focused box must not win.
 - An inline reply inside a thread is intentionally classified `threadView`, not `compose`, so message navigation keeps working. Reply exit is handled separately via `gmail.hasOpenThreadReply()`.
 
@@ -129,6 +130,8 @@ Insert-link rule: Cmd/Ctrl+K inside a contenteditable editor WITH a non-empty se
 
 From the instant the palette (or a `palette.choose` picker) opens, any unmodified key whose target is not the palette input is consumed by the engine and fed to the filter (`palette.typeKey`; printable keys append, Backspace deletes), and `openWith` focuses the input synchronously. Before this, keys typed in the moment before focus landed reached Gmail's native shortcuts as trusted keystrokes (f/c/u/s fired on a real thread). Keyline settings modals (`.inboxkeys-cfg-overlay`, tabs and accounts) stop propagation of every non-editable, non-Escape, non-Mod key so neither our hotkeys nor Gmail's act behind them (stopPropagation, not stopImmediate, so the modal's own recorder and Escape listeners still run; printable keys are also preventDefault'ed, because Gmail's native shortcuts act on the keypress, which only a cancelled keydown suppresses: verified live, j j o on a focused settings button opened a conversation). The cheat sheet swallows keys through its own window capture listener; the Calendar overlay feeds stray keys to its search box. Tests: hotkeys.test.js and gcal-ui.test.js.
 
+The palette also gives the keyboard back. `openWith` remembers the text field that had focus and its caret (`rememberWriting`), and `hide` restores both, however the palette closes: Escape, the hotkey, a click outside, or running a command. Before this, focus stayed on the page after a close and the rest of the sentence ran as shortcuts (it archived mail). Restoring the range is not optional: `focus()` alone puts Gmail's caret at the start of the message (verified live, Dec 2026). The exception is the search box: not after running a command, and not when Gmail merely left focus there after a submitted search (`isLeftoverSearchFocus`), because it would take the shortcuts typed on the results. Tests: `tests/drafts.test.js`.
+
 ## Hash routing (hashutil.js)
 
 Gmail routes everything through the URL hash. The conversation id is always the LAST slash-separated segment, no matter how many list/query/label segments precede it:
@@ -141,6 +144,8 @@ Gmail routes everything through the URL hash. The conversation id is always the 
 #search/<query>/<thread-id>   conversation opened from search
 #label/<name>/<thread-id>     conversation opened from a label
 ```
+
+While a message window is open, minimized included, Gmail adds its draft to the end of every hash (`#inbox?compose=new`, `#inbox/<thread-id>?compose=<draft-id>`) and puts it back after each navigation, so setting a plain hash is safe and does not close the draft (verified live, Dec 2026). Never compare or parse `location.hash` raw: go through `hashutil.route(hash)`, which drops that tail (`hashIsThread` and `parentHash` already do).
 
 `hashIsThread(hash)` checks whether the last segment looks like a thread id (a long `[A-Za-z0-9_-]` token, floor 20 chars; real ids are around 32). The floor is low on purpose so a real id is never missed; a rare long single-word query can match by shape, but `getContext` also requires a rendered message, so it never produces a false `threadView`. `parentHash(hash)` strips the trailing thread id. Both are pure and fully unit-tested.
 

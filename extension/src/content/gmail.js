@@ -1147,7 +1147,7 @@ window.InboxKeys = window.InboxKeys || {};
     const id = threadIdIn(h);
     const subject = h ? (h.textContent || "").trim() : "";
     if (id) return { id, subject };
-    const seg = String(location.hash || "").split("/").pop();
+    const seg = InboxKeys.hashutil.route(location.hash).split("/").pop();
     return seg && InboxKeys.hashutil && InboxKeys.hashutil.hashIsThread(location.hash) ? { id: seg, subject } : null;
   }
 
@@ -1331,9 +1331,18 @@ window.InboxKeys = window.InboxKeys || {};
     return focused || editors[editors.length - 1] || null;
   }
 
+  // The message window (docked, minimized or full screen) an element is in. It
+  // is a dialog with a subject field; a reply inside the conversation is no
+  // dialog, and a docked Chat box has no subject.
+  function composeWindowOf(el) {
+    const d = el && el.closest('[role="dialog"]');
+    return d && d.querySelector('input[name="subjectbox"]') ? d : null;
+  }
+
   function threadReplyBody() {
     if (!inThread()) return null;
-    return composeBody();
+    const body = composeBody();
+    return composeWindowOf(body) ? null : body;
   }
 
   function hasOpenThreadReply() {
@@ -1811,23 +1820,28 @@ window.InboxKeys = window.InboxKeys || {};
   function exitReply() {
     const body = threadReplyBody();
     const surface = composeSurface(body);
+    // The reply's own control: in its surface, else a labelled one elsewhere on
+    // the page. Never one in a message window (a draft minimized below the
+    // conversation has the same buttons, and Escape in the reply must not close
+    // or discard that one), and never the mail's own content.
+    const inReply = (patterns) => (surface && labeledButton(patterns, surface)) || null;
+    const onPage = (label) =>
+      Array.from(document.querySelectorAll(`[aria-label^="${label}"], [data-tooltip^="${label}"]`))
+        .filter(isVisible)
+        .find((el) => !composeWindowOf(el) && !el.closest(SEL.messageBody)) || null;
     if (body && isComposeEmpty(body)) {
-      const discard =
-        labeledButton([/^Discard draft/i, /^Discard$/i], surface || document) ||
-        labeledButton([/^Discard draft/i, /^Discard$/i]);
+      const discard = inReply([/^Discard draft/i, /^Discard$/i]) || onPage("Discard draft");
       if (discard) return realClick(discard);
     }
-    const close =
-      labeledButton([/^Save & close/i, /^Minimize/i], surface || document) ||
-      exactButton("Save & close");
-    if (close) return realClick(close); // already a pop-out window
-    const pop =
-      labeledButton([/^Pop out reply/i, /^Pop out/i], surface || document) ||
-      exactButton("Pop out reply");
+    const close = inReply([/^Save & close/i, /^Minimize/i]) || onPage("Save & close");
+    if (close) return realClick(close);
+    const pop = inReply([/^Pop out reply/i, /^Pop out/i]) || onPage("Pop out reply");
     if (pop) {
+      const closers = () => Array.from(document.querySelectorAll('[aria-label="Save & close"], [data-tooltip="Save & close"]')).filter(isVisible);
+      const others = new Set(closers()); // drafts already open in a window
       realClick(pop);
       setTimeout(() => {
-        const c = exactButton("Save & close");
+        const c = closers().find((el) => !others.has(el));
         if (c) realClick(c);
       }, 160);
       return true;
@@ -1973,7 +1987,11 @@ window.InboxKeys = window.InboxKeys || {};
     ).filter((d) => isShowing(d) && !(d.closest && d.closest(".inboxkeys-overlay"))); // our own palette is paletteOpen above, never a Gmail modal
     const body = composeBody();
     for (const d of dialogs) {
-      if (body && d.contains(body)) continue; // compose dialog handled below
+      // A message window is not a modal: an open one is handled below, and a
+      // minimized one is only a bar at the bottom of the page. Its editor stays
+      // in the DOM at 0x0 (verified live, Dec 2026), so look for the marker
+      // itself, not for a visible editor.
+      if (d.querySelector(SEL.composeBodyMarked) || (body && d.contains(body))) continue;
       if (inThread() && attachmentPreviewDialog() === d) return "attachmentPreview";
       return "modalOpen";
     }
@@ -1984,7 +2002,7 @@ window.InboxKeys = window.InboxKeys || {};
     if (active && active.isContentEditable && active.closest('[aria-label="Message Body"], [g_editable="true"], [contenteditable="true"][role="textbox"]')) {
       return "compose";
     }
-    if (body && !inThread()) return "compose";
+    if (body && (!inThread() || composeWindowOf(body))) return "compose";
 
     // 4) Thread view: in a thread AND a rendered message present. This must win
     // over stale Gmail search focus after submitting a search query. The
