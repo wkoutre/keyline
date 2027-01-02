@@ -870,9 +870,9 @@ function wireList(w) {
   const search = w.document.querySelector('input[name="q"]');
   search.focus();
 
+  assert.equal(w.InboxKeys.gmail.getContext(), "searchFocused", "fixture should exercise the searchFocused context");
   const event = press(w, "Tab", { target: search });
 
-  assert.equal(w.InboxKeys.gmail.getContext(), "searchFocused", "fixture should exercise the searchFocused context");
   assert.equal(event.defaultPrevented, true, "Tab should be claimed from searchFocused when a list surface is visible");
   assert.equal(w.location.hash, "#search/in%3Ainbox%20is%3Aunread", "Tab should cycle from searchFocused list state");
 }
