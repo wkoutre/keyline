@@ -177,9 +177,11 @@ window.InboxKeys = window.InboxKeys || {};
   function init(storage) {
     store = storage;
     window.addEventListener("hashchange", () => setTimeout(onNav, 50));
-    apply(!!storage.get("focusMode"));
+    // Only with Keyline on: its exit key and pill are gone otherwise.
+    const wanted = () => storage.get("enabled") !== false && !!storage.get("focusMode");
+    apply(wanted());
     storage.onChange((cache, changes) => {
-      if (changes && "focusMode" in changes) apply(!!cache.focusMode);
+      if (changes && ("focusMode" in changes || "enabled" in changes)) apply(wanted());
       else if (changes && "keyOverrides" in changes) renderPill(isOn());
     });
   }

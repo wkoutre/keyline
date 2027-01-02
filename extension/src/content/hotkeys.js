@@ -17,20 +17,7 @@ window.InboxKeys = window.InboxKeys || {};
   let zeroTimer = null;
   let searchEditing = false;
 
-  function isEditable(el) {
-    // A keydown target can be the document/window (no Element methods), e.g. when
-    // focus sits on nothing — guard before touching getAttribute/tagName.
-    if (!el || typeof el.getAttribute !== "function") return false;
-    const tag = el.tagName;
-    return (
-      tag === "INPUT" ||
-      tag === "TEXTAREA" ||
-      tag === "SELECT" ||
-      el.isContentEditable ||
-      el.getAttribute("contenteditable") === "true" ||
-      el.getAttribute("role") === "textbox"
-    );
-  }
+  const isEditable = InboxKeys.writing.isEditable;
 
   function isSearchInput(el) {
     return !!(el && el.matches && el.matches(gmail.SEL.searchInput));
@@ -54,6 +41,13 @@ window.InboxKeys = window.InboxKeys || {};
     return Array.from(
       document.querySelectorAll(`${gmail.SEL.listRow}, ${gmail.SEL.threadList}, [role="main"] ${gmail.SEL.rowCheckbox}`)
     ).some((el) => gmail.isVisible && gmail.isVisible(el));
+  }
+
+  // Hash routes that show a message list, including one with no mail in it (an
+  // empty split has no rows to see). Settings, filters and the like are not here.
+  const LIST_ROUTE = /^(#?$|#(inbox|search|advanced-search|label|category|starred|snoozed|imp|sent|scheduled|drafts|all|spam|trash)(\/|$))/;
+  function onListPage() {
+    return hasVisibleListSurface() || LIST_ROUTE.test(InboxKeys.hashutil.route(location.hash));
   }
 
   function canOverrideEditable(e, ctx) {
@@ -398,18 +392,24 @@ window.InboxKeys = window.InboxKeys || {};
     // Tab / Shift+Tab: cycle split-inbox tabs from any top-level Gmail list
     // surface. Gmail can leave focus in the search input, or briefly report an
     // otherwise unknown context while the list is visible; split-tab navigation
-    // should still work there. Keep compose/thread/modal/editable fields protected.
+    // should still work there. Keep compose/thread/modal/editable fields protected,
+    // and leave Tab to the browser with the tab bar off, while a search is being
+    // typed, and on pages that are not a list (Gmail's Settings).
     if (
       e.key === "Tab" &&
       !e.metaKey &&
       !e.ctrlKey &&
       !e.altKey &&
       !gmail.inThread() &&
-      (ctx === "inboxList" || ctx === "unknown" || (ctx === "searchFocused" && hasVisibleListSurface())) &&
-      (!isEditable(e.target) || isSearchInput(e.target))
+      InboxKeys.tabs.canCycle() &&
+      (ctx === "inboxList" || ((ctx === "unknown" || ctx === "searchFocused") && onListPage())) &&
+      (!isEditable(e.target) || (isSearchInput(e.target) && !searchEditing))
     ) {
       consume(e);
       searchEditing = false;
+      // Focus a finished search left behind: off it goes with that search, or the
+      // next shortcut would be typed into the box.
+      if (isSearchInput(e.target)) e.target.blur();
       if (e.shiftKey) InboxKeys.tabs.prev();
       else InboxKeys.tabs.next();
       return;
@@ -419,7 +419,9 @@ window.InboxKeys = window.InboxKeys || {};
     // Gmail's own "Older"/"Newer" pager. Like Tab, this must work on any list
     // surface, including search results where Gmail keeps the search box focused,
     // so it sits before the editable guard. Protected from compose/thread/modal
-    // and from editable fields other than the search box.
+    // and from editable fields. The search box counts as one unless Gmail merely
+    // left focus there after a submitted search: a name typed into it starts
+    // with a capital.
     if (
       e.shiftKey &&
       !e.metaKey &&
@@ -429,7 +431,7 @@ window.InboxKeys = window.InboxKeys || {};
       !gmail.inThread() &&
       (ctx === "inboxList" || ctx === "unknown" || ctx === "searchFocused") &&
       hasVisibleListSurface() &&
-      (!isEditable(e.target) || isSearchInput(e.target))
+      (!isEditable(e.target) || isLeftoverSearchFocus(e.target))
     ) {
       consume(e);
       searchEditing = false;
@@ -568,6 +570,11 @@ window.InboxKeys = window.InboxKeys || {};
   function install() {
     document.addEventListener("keydown", onKeydown, true);
     document.addEventListener("pointerdown", (e) => {
+      if (isSearchInput(e.target)) searchEditing = true;
+    }, true);
+    // Text going into the search box means a query is being typed, however the
+    // box got focus (Gmail's own "/" included).
+    document.addEventListener("input", (e) => {
       if (isSearchInput(e.target)) searchEditing = true;
     }, true);
     // A hashchange means a search was submitted (or we navigated): typing a query

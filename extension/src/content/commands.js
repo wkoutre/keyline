@@ -171,8 +171,7 @@ window.InboxKeys = window.InboxKeys || {};
       cmd("expand-all", () => InboxKeys.threadnav.expandAllToggle()),
       cmd("next-page", () => InboxKeys.listnav.page(1)),
       cmd("prev-page", () => InboxKeys.listnav.page(-1)),
-      cmd("next-tab", () => tabs.next()),
-      cmd("prev-tab", () => tabs.prev()),
+      ...(tabs.canCycle() ? [cmd("next-tab", () => tabs.next()), cmd("prev-tab", () => tabs.prev())] : []),
       cmd("back-to-list", () => gmail.back()),
       cmd("link-hints", () => InboxKeys.hints.start()),
       { id: "next-thread", title: "Next conversation", group: "Navigation", hint: "← / →", keys: [], contexts: ["threadView"], run: () => gmail.nextThread() },
@@ -386,9 +385,10 @@ window.InboxKeys = window.InboxKeys || {};
     }
     const rows = indices.map((index) => {
       const email = names[String(index)];
+      const name = storage.accountName(index);
       return {
         id: `acct-${index}`,
-        title: email ? `Switch to ${email}` : `Switch to account u/${index}`,
+        title: email ? `Switch to ${name === email ? email : `${name} (${email})`}` : `Switch to account u/${index}`,
         hint: index === cur ? "current" : `g ${index}`,
         group: "Accounts",
         keys: [`g ${index}`],

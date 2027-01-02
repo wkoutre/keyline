@@ -47,9 +47,13 @@ window.InboxKeys = window.InboxKeys || {};
     return cursor;
   }
 
+  function highlight(r) {
+    r.forEach((row, i) => row.classList.toggle(CURSOR_CLASS, i === cursor));
+  }
+
   function paint(list, scrollBlock = "nearest") {
     const r = list || rows();
-    r.forEach((row, i) => row.classList.toggle(CURSOR_CLASS, i === cursor));
+    highlight(r);
     const el = r[cursor];
     if (el) el.scrollIntoView({ block: scrollBlock });
   }
@@ -169,6 +173,7 @@ window.InboxKeys = window.InboxKeys || {};
     const r = rows();
     if (hoverRow && hoverSeq > keyNavSeq && r.indexOf(hoverRow) !== -1 && gmail.isVisible(hoverRow)) {
       cursor = r.indexOf(hoverRow);
+      highlight(r);
       return hoverRow;
     }
     ensureCursor(r);
@@ -365,14 +370,12 @@ window.InboxKeys = window.InboxKeys || {};
   function rowButtonMatching(row, patterns) {
     if (!row) return null;
     return (
-      Array.from(row.querySelectorAll('[aria-label], [data-tooltip], [title], [role="button"]')).find((b) => {
-        const label = (
-          b.getAttribute("aria-label") ||
-          b.getAttribute("data-tooltip") ||
-          b.getAttribute("title") ||
-          b.textContent ||
-          ""
-        ).trim();
+      // Gmail names a row's own actions in aria-label or data-tooltip. A label
+      // chip carries the label's name in title and text, and sits before the
+      // actions, so neither counts: a label called "Archive" took the click.
+      Array.from(row.querySelectorAll("[aria-label], [data-tooltip]")).find((b) => {
+        if (b.closest(gmail.SEL.labelName)) return false;
+        const label = (b.getAttribute("aria-label") || b.getAttribute("data-tooltip") || "").trim();
         return patterns.some((p) => p.test(label));
       }) || null
     );
@@ -601,7 +604,53 @@ window.InboxKeys = window.InboxKeys || {};
     return true;
   }
 
+  // ---- The cursor is always on screen ------------------------------------
+  // e, #, x and Enter act on the cursor row, so that row has to be the one the
+  // person sees highlighted. Gmail draws the list late and redraws it at will
+  // (new mail, a refresh), which used to leave no highlight at all while e still
+  // archived the top conversation, or the highlight on one row and the cursor's
+  // position on another. After every redraw the highlight wins: the cursor
+  // follows the highlighted row, and a list without one gets it where the cursor
+  // is (Gmail's own row, or the first). Never scrolls.
+  function keysOn() {
+    const s = InboxKeys.storage;
+    if (!s) return true;
+    // With only the shortcuts off, the palette's Archive and Delete still act on
+    // this row, so it is marked while the palette is open.
+    return s.get("enabled") !== false && (s.get("hotkeysEnabled") !== false || InboxKeys.palette.isOpen());
+  }
+
+  function unpaint() {
+    document.querySelectorAll("." + CURSOR_CLASS).forEach((row) => row.classList.remove(CURSOR_CLASS));
+  }
+
+  function syncCursor() {
+    if (!keysOn()) return unpaint();
+    const r = rows();
+    if (!r.length) return;
+    const shown = r.findIndex((row) => row.classList.contains(CURSOR_CLASS));
+    if (shown >= 0) cursor = shown;
+    else ensureCursor(r);
+    highlight(r);
+  }
+
+  let syncTimer = null;
+  function init() {
+    syncCursor();
+    new MutationObserver(() => {
+      if (syncTimer) return;
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        syncCursor();
+      }, 100);
+    }).observe(document.body, { childList: true, subtree: true });
+    InboxKeys.storage.onChange((_, changes) => {
+      if (changes && (changes.enabled || changes.hotkeysEnabled)) syncCursor();
+    });
+  }
+
   function reset() {
+    unpaint(); // Gmail keeps old lists in the page; their highlight is over
     cursor = -1;
     anchor = -1;
     hoverRow = null;
@@ -663,6 +712,8 @@ window.InboxKeys = window.InboxKeys || {};
   // the thread; falls back to the saved index when absent.
   function threadIdOf(row) {
     if (!row) return null;
+    const id = gmail.threadIdIn(row);
+    if (id) return id; // same form as the open conversation's (gmail.openThreadId)
     const el = row.querySelector("[data-thread-id]");
     return (el && el.getAttribute("data-thread-id")) || row.getAttribute("data-legacy-thread-id") || null;
   }
@@ -696,7 +747,7 @@ window.InboxKeys = window.InboxKeys || {};
       cursor = idx >= 0 ? Math.min(idx, r.length - 1) : -1;
       // Paint by hand (no scrollIntoView) so the cursor highlight can't fight
       // the scroll restore below.
-      r.forEach((row, i) => row.classList.toggle(CURSOR_CLASS, i === cursor));
+      highlight(r);
       const sc = gmail.listScrollContainer();
       if (sc) sc.scrollTop = want.scrollTop;
     };
@@ -729,6 +780,7 @@ window.InboxKeys = window.InboxKeys || {};
       const i = r.indexOf(row);
       if (i < 0) return;
       cursor = i;
+      highlight(r);
       pendingReturnState = captureReturnState(route() || "#inbox", row);
     },
     true
@@ -744,14 +796,17 @@ window.InboxKeys = window.InboxKeys || {};
   // picks a time in Gmail's picker. Escape (gmail.back) disarms it, and so does
   // any hash change that is not the return to that list (e.g. Gmail's own
   // auto-advance setting jumping straight to another conversation).
-  let advance = null; // { parent, until }
+  let advance = null; // { parent, until, threadId }
 
   function armAdvance(ms = 8000) {
     const hash = location.hash || "";
     if (!InboxKeys.hashutil.hashIsThread(hash)) return false;
     const storage = InboxKeys.storage;
     if (storage && storage.get("autoAdvance") === false) return false;
-    advance = { parent: InboxKeys.hashutil.parentHash(hash), until: Date.now() + ms };
+    // Read which conversation is being left while it is still open. The row it
+    // was opened from stops being the answer after j/k, and a search or label
+    // list keeps the archived row, so "the row at that position" reopened it.
+    advance = { parent: InboxKeys.hashutil.parentHash(hash), until: Date.now() + ms, threadId: gmail.openThreadId() };
     return true;
   }
 
@@ -769,7 +824,8 @@ window.InboxKeys = window.InboxKeys || {};
     return result;
   }
 
-  function advanceFrom(want) {
+  function advanceFrom(want, left) {
+    const leftId = left || want.threadId;
     waitFor(
       () => (rows().length ? true : null),
       () => {
@@ -778,8 +834,8 @@ window.InboxKeys = window.InboxKeys || {};
         // or a search still matches it after archive): then the next one is just
         // below it. Otherwise the next conversation slid up into its index.
         let idx = want.cursor;
-        if (want.threadId) {
-          const found = r.findIndex((row) => threadIdOf(row) === want.threadId);
+        if (leftId) {
+          const found = r.findIndex((row) => threadIdOf(row) === leftId);
           if (found >= 0) idx = found + 1;
         }
         if (idx < 0) idx = 0;
@@ -842,7 +898,7 @@ window.InboxKeys = window.InboxKeys || {};
       const want = returnState;
       returnState = null;
       reset();
-      if (adv) advanceFrom(want);
+      if (adv) advanceFrom(want, adv.threadId);
       else restoreReturn(want);
       return;
     }
@@ -851,5 +907,5 @@ window.InboxKeys = window.InboxKeys || {};
     reset();
   });
 
-  InboxKeys.listnav = { move, extend, open, openThen, toggleSelect, selectedRows, clearSelection, archive, trash, toggleStar, markReadUnread, snooze, unsubscribe, withSelection, withTemporarySelection, reset, focusTop, focusBottom, syncEdgeAfterScroll, page, cursorRow, armAdvance, disarmAdvance, advancing, stepReturn };
+  InboxKeys.listnav = { init, syncCursor, move, extend, open, openThen, toggleSelect, selectedRows, clearSelection, archive, trash, toggleStar, markReadUnread, snooze, unsubscribe, withSelection, withTemporarySelection, reset, focusTop, focusBottom, syncEdgeAfterScroll, page, cursorRow, armAdvance, disarmAdvance, advancing, stepReturn };
 })();

@@ -69,6 +69,9 @@ window.InboxKeys = window.InboxKeys || {};
     listRowFallback: '[gh="tl"] tr', // structural: any row in the thread-list area
     threadList: '[role="main"] [gh="tl"]',
     rowCheckbox: '[role="checkbox"]',
+    // a label's name: its row in the left pane, its chip on a list row, its chip
+    // beside an open conversation's subject
+    labelName: ".aim, .at, .hN",
     // open conversation
     renderedMessage: '[role="main"] [data-message-id]',
     card: '[role="listitem"]',
@@ -251,13 +254,21 @@ window.InboxKeys = window.InboxKeys || {};
     return primed;
   }
 
+  // A label the user made can carry the name of an action ("Archive"). Gmail
+  // shows it in the left pane as [data-tooltip="Archive"], ahead of the toolbar
+  // in the DOM (verified live, Jan 2027), and on the mail as a chip, so a lookup
+  // by name must never take one of those for the action's own button.
+  function isLabelName(el) {
+    return !!(el.closest && el.closest(SEL.labelName));
+  }
+
   function queryTooltip(prefix) {
     const sel = [
       `[data-tooltip^="${prefix}"]`,
       `[aria-label^="${prefix}"]`,
       `[data-tooltip*="${prefix}"]`,
     ].join(",");
-    return Array.from(document.querySelectorAll(sel)).filter(isVisible);
+    return Array.from(document.querySelectorAll(sel)).filter((el) => isVisible(el) && !isLabelName(el));
   }
 
   function findByTooltip(prefix) {
@@ -277,7 +288,7 @@ window.InboxKeys = window.InboxKeys || {};
     const find = () =>
       Array.from(
         scope.querySelectorAll(`[aria-label="${label}"], [data-tooltip="${label}"]`)
-      ).filter(isVisible)[0] || null;
+      ).filter((el) => isVisible(el) && !isLabelName(el))[0] || null;
     const hit = find();
     if (hit || scope !== document || !primeToolbarLabels()) return hit;
     return find();
@@ -307,7 +318,7 @@ window.InboxKeys = window.InboxKeys || {};
   function visibleControls(scope = document) {
     return Array.from(
       scope.querySelectorAll('a, button, [role="button"], [role="menuitem"], [role="link"], [aria-label], [data-tooltip], [title], .T-I, .ams')
-    ).filter(isVisible);
+    ).filter((el) => isVisible(el) && !isLabelName(el));
   }
 
   function controlLabel(el) {
@@ -1149,6 +1160,12 @@ window.InboxKeys = window.InboxKeys || {};
     if (id) return { id, subject };
     const seg = InboxKeys.hashutil.route(location.hash).split("/").pop();
     return seg && InboxKeys.hashutil && InboxKeys.hashutil.hashIsThread(location.hash) ? { id: seg, subject } : null;
+  }
+
+  // The open conversation's own id (the one its list row carries), or null.
+  function openThreadId() {
+    const main = document.querySelector(SEL.main) || document;
+    return threadIdIn(firstVisible(SEL.threadSubject, main) || document.querySelector(SEL.threadSubject));
   }
 
   function rowRef(row) {
@@ -2080,6 +2097,7 @@ window.InboxKeys = window.InboxKeys || {};
     openMoveMenu,
     currentEmail,
     threadIdIn,
+    openThreadId,
     threadUrl,
     copyThreadLink,
     senderOfRow,

@@ -148,6 +148,17 @@ window.InboxKeys = window.InboxKeys || {};
     return !!tab && activeTabId() === tab.id;
   }
 
+  // The tab bar is showing (or would be): neither it nor Keyline is switched off.
+  function isOn() {
+    return storage.get("enabled") !== false && storage.get("tabsEnabled") !== false;
+  }
+
+  // Whether the next/previous tab keys have anything to do. When they don't,
+  // the engine leaves those keys to Gmail and the browser.
+  function canCycle() {
+    return isOn() && tabs().length > 0;
+  }
+
   // Cycle the split-inbox tabs relative to the active one, wrapping around.
   // If nothing matches the current view, start from the first tab.
   function cycle(dir) {
@@ -207,7 +218,7 @@ window.InboxKeys = window.InboxKeys || {};
 
   // Insert (or re-insert) the bar at the top of Gmail's main area.
   function ensure() {
-    if (storage.get("tabsEnabled") === false) {
+    if (!isOn()) {
       if (bar && bar.parentElement) bar.remove();
       return;
     }
@@ -251,38 +262,6 @@ window.InboxKeys = window.InboxKeys || {};
       .filter(Boolean)
       .map((part) => `<kbd>${escapeAttr(part)}</kbd>`)
       .join("");
-  }
-
-  function shortcutToken(e) {
-    let k = e.key;
-    if (k === " ") k = "Space";
-    if (k.length === 1) {
-      const mods = [];
-      if (e.metaKey) mods.push("Mod");
-      if (e.ctrlKey) mods.push("Ctrl");
-      if (e.altKey) mods.push("Alt");
-      if (e.shiftKey && /[a-zA-Z]/.test(k)) {
-        mods.push("Shift");
-        k = k.toUpperCase();
-      }
-      return mods.length ? mods.join("+") + "+" + k : k;
-    }
-    return k;
-  }
-
-  function contextsOverlap(a, b) {
-    const left = a && a.length ? a : InboxKeys_KEYMAP.DEFAULT_CONTEXTS;
-    const right = b && b.length ? b : InboxKeys_KEYMAP.DEFAULT_CONTEXTS;
-    if (left.includes("*") || right.includes("*")) return true;
-    return left.some((ctx) => right.includes(ctx));
-  }
-
-  function findShortcutCollision(binding, selfId, overrides) {
-    return keymapCommands().find((cmd) => {
-      if (cmd.id === selfId) return false;
-      if (!contextsOverlap(cmd.contexts, (keymapCommands().find((c) => c.id === selfId) || {}).contexts)) return false;
-      return shortcutKeysFor(cmd, overrides).includes(binding);
-    }) || null;
   }
 
   const PANES = ["tabs", "shortcuts", "appearance"];
@@ -600,8 +579,7 @@ window.InboxKeys = window.InboxKeys || {};
         commitShortcutRecording();
         return;
       }
-      if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
-      const token = shortcutToken(e);
+      const token = InboxKeys_KEYMAP.bindingFromEvent(e);
       if (!token) return;
       if (shortcutRecording.parts.length === 0 && token === "g") {
         shortcutRecording.parts.push("g");
@@ -626,24 +604,18 @@ window.InboxKeys = window.InboxKeys || {};
     function commitShortcutRecording() {
       if (!shortcutRecording || !shortcutRecording.parts.length) return;
       const id = shortcutRecording.cmd.id;
-      const binding = shortcutRecording.parts.join(" ");
+      const binding = InboxKeys_KEYMAP.bindingFromParts(shortcutRecording.parts);
       if (shortcutRecording.chordTimer) {
         clearTimeout(shortcutRecording.chordTimer);
         shortcutRecording.chordTimer = null;
       }
-      const collision = findShortcutCollision(binding, id, workingKeyOverrides);
-      if (collision) {
-        if (collision.fixed) {
-          InboxKeys.toast(`Shortcut reserved for ${collision.title}`, "warn");
-          cancelShortcutRecording();
-          return;
-        }
-        workingKeyOverrides = {
-          ...workingKeyOverrides,
-          [collision.id]: effectiveShortcutKeys(collision).filter((key) => key !== binding),
-        };
+      const problem = InboxKeys_KEYMAP.keyProblem(binding, id, workingKeyOverrides, storage.get("paletteHotkey"));
+      if (problem) {
+        InboxKeys.toast(problem, "warn");
+        cancelShortcutRecording();
+        return;
       }
-      workingKeyOverrides = { ...workingKeyOverrides, [id]: [binding] };
+      workingKeyOverrides = InboxKeys_KEYMAP.withBinding(binding, id, workingKeyOverrides);
       cancelShortcutRecording();
     }
 
@@ -875,10 +847,10 @@ window.InboxKeys = window.InboxKeys || {};
       }, 500);
     }
     storage.onChange((_, changes) => {
-      if (changes && (changes.tabs || changes.tabsEnabled)) rebuild();
+      if (changes && (changes.tabs || changes.tabsEnabled || changes.enabled)) rebuild();
     });
   }
 
   // savedCloseMs: how long the Save checkmark shows before the modal closes.
-  InboxKeys.tabs = { init, openConfig, navigate, list: tabs, next, prev, cleanTabs, SOFT_CAP: 7, savedCloseMs: 800 };
+  InboxKeys.tabs = { init, openConfig, navigate, list: tabs, canCycle, next, prev, cleanTabs, SOFT_CAP: 7, savedCloseMs: 800 };
 })();

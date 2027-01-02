@@ -42,6 +42,7 @@
       "js": [
         "src/shared/hashutil.js",
         "src/shared/keymap.js",
+        "src/shared/writing.js",
         "src/shared/when.js",
         "src/shared/links.js",
         "src/content/storage.js",
@@ -79,6 +80,7 @@
       "js": [
         "src/shared/hashutil.js",
         "src/shared/keymap.js",
+        "src/shared/writing.js",
         "src/content/storage.js",
         "src/shared/theme.js",
         "src/content/account-sync.js",

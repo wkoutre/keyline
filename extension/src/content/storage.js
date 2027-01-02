@@ -6,10 +6,10 @@ window.InboxKeys = window.InboxKeys || {};
     enabled: true,
     paletteHotkey: "mod+k", // Cmd+K on mac, Ctrl+K elsewhere
     hotkeysEnabled: true,
-    accountNames: {}, // { "0": "work@x.com", "1": "me@gmail.com" }
+    accountNames: {}, // { "0": "work@x.com", "1": "me@gmail.com" }, as detected
+    accountLabels: {}, // { "work@x.com": "Work" }, names the person typed
     tabsEnabled: true, // split-inbox tab bar at the top of Gmail
     calendarEnabled: true, // the 0 / 00 calendar shortcut
-    calendarFeeds: [], // ICS/Outlook feed URLs added through the unified-calendar layer
     calendarNudgeDismissed: false, // user dismissed the "add more calendars" nudge
     keyOverrides: {}, // { commandId: ["e"] } — per-command key remaps
     // Gmail's own keyboard shortcuts are on: in an open thread, let the real
@@ -49,6 +49,8 @@ window.InboxKeys = window.InboxKeys || {};
     ],
   };
 
+  const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
   const TAB_QUERY_MIGRATIONS = {
     unread: { from: "is:unread", to: "in:inbox is:unread" },
     important: { from: "is:important", to: "in:inbox is:important" },
@@ -72,9 +74,9 @@ window.InboxKeys = window.InboxKeys || {};
   // browser's own sync: no Keyline account, no server, just the `storage`
   // permission) EXCEPT the keys below, which describe this machine rather than
   // your preferences. accountNames maps /u/N to an email, and N depends on the
-  // order you signed in on each machine; paletteRecents changes on every palette
+  // order you signed in on each machine (accountLabels names those emails); paletteRecents changes on every palette
   // run and would burn the sync write quota. New settings sync by default.
-  const LOCAL_ONLY = new Set(["accountNames", "paletteRecents", "undoSendWindows", "shareNudge"]);
+  const LOCAL_ONLY = new Set(["accountNames", "accountLabels", "paletteRecents", "undoSendWindows", "shareNudge"]);
   const SYNC_KEYS = Object.keys(DEFAULTS).filter((k) => !LOCAL_ONLY.has(k));
   // Bookkeeping, always in chrome.storage.local:
   //   syncMigrated  this machine has copied its pre-sync settings into sync once
@@ -83,6 +85,9 @@ window.InboxKeys = window.InboxKeys || {};
   //                 to sync succeeds
   const MIGRATED = "syncMigrated";
   const OVERFLOW = "syncOverflow";
+  // Keys older versions stored and nothing reads. calendarFeeds held the private
+  // iCal links pasted into the Calendar layer: load() deletes them everywhere.
+  const RETIRED = ["calendarFeeds"];
   // keyOverrides is the one object where merging two machines is unambiguous
   // (one entry per command); every other key takes the synced value whole.
   const MERGE_ON_MIGRATE = new Set(["keyOverrides"]);
@@ -163,18 +168,62 @@ window.InboxKeys = window.InboxKeys || {};
       return { synced, overflowed };
     },
 
+    async dropRetired(local, sync, synced) {
+      try {
+        const inLocal = RETIRED.filter((k) => k in local);
+        const inSync = RETIRED.filter((k) => k in synced);
+        if (inLocal.length) await chrome.storage.local.remove(inLocal);
+        if (inSync.length) await sync.remove(inSync);
+        if (RETIRED.filter((k) => this.overflow.delete(k)).length) {
+          await chrome.storage.local.set({ [OVERFLOW]: [...this.overflow] });
+        }
+      } catch (err) {
+        console.warn("[Keyline] couldn't remove old settings:", err && err.message);
+      }
+    },
+
+    // What to call the account at /u/<index>: the name the person gave it, else
+    // its email, else "".
+    accountName(index) {
+      const email = (this.get("accountNames") || {})[String(index)] || "";
+      return (this.get("accountLabels") || {})[email] || email;
+    },
+
+    // Save an edited account list: [{ index, email, value }], where email is the
+    // address detected for that row ("" when none) and value is what was typed.
+    // A typed address says which account the row is, so it goes in accountNames,
+    // which detection keeps correct. Any other text is a name for the detected
+    // address: it follows that address when Google reorders /u/N, and detection
+    // never touches it. With no address yet it waits in accountNames until the
+    // account is detected (account-sync.js moves it over).
+    async saveAccounts(rows) {
+      const names = {};
+      const labels = { ...(this.get("accountLabels") || {}) };
+      for (const { index, email, value } of rows) {
+        const typed = String(value || "").trim();
+        const isName = !EMAIL.test(typed);
+        const known = EMAIL.test(email || "");
+        if (known) delete labels[email];
+        if (known && typed && isName && typed !== email) labels[email] = typed;
+        const entry = known && isName ? email : typed;
+        if (entry) names[String(index)] = entry;
+      }
+      await this.set({ accountNames: names, accountLabels: labels });
+    },
+
     async load() {
       const sync = syncArea();
-      const local = await chrome.storage.local.get([...Object.keys(DEFAULTS), MIGRATED, OVERFLOW]);
+      const local = await chrome.storage.local.get([...Object.keys(DEFAULTS), ...RETIRED, MIGRATED, OVERFLOW]);
       let synced = {};
       if (sync) {
         try {
-          synced = (await sync.get(SYNC_KEYS)) || {};
+          synced = (await sync.get([...SYNC_KEYS, ...RETIRED])) || {};
         } catch (err) {
           console.warn("[Keyline] settings sync read failed, using local:", err && err.message);
         }
       }
       this.overflow = new Set(Array.isArray(local[OVERFLOW]) ? local[OVERFLOW] : []);
+      await this.dropRetired(local, sync, synced);
 
       // One-time migration: copy this machine's pre-sync settings into sync.
       // A key another machine already synced wins (keyOverrides merges, synced

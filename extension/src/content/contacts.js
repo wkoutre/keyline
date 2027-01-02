@@ -508,7 +508,10 @@ window.InboxKeys = window.InboxKeys || {};
       });
       observer.observe(document.body, { childList: true, subtree: true });
     }
-    if (InboxKeys.storage && InboxKeys.storage.get && InboxKeys.storage.get("contactSidebar")) open();
+    const s = InboxKeys.storage;
+    const sync = () => (s.get("enabled") !== false && s.get("contactSidebar") ? open() : close());
+    if (s && s.get) sync();
+    if (s && s.onChange) s.onChange((_, changes) => { if (changes && changes.enabled) sync(); });
   }
 
   InboxKeys.contacts = {

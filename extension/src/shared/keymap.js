@@ -221,6 +221,106 @@
     return "";
   }
 
+  // ---- Recording a command's own shortcut -----------------------------------
+  // Shared by both recorders (the settings page and the in-Gmail modal), so they
+  // refuse the same keys for the same reasons.
+
+  // Keys the engine (hotkeys.js) handles itself, before any command's binding is
+  // looked up, and where. A command bound to one would never run there.
+  const ENGINE_KEYS = {
+    j: ["inboxList", "threadView"],
+    k: ["inboxList", "threadView"],
+    x: ["inboxList"],
+    ArrowDown: ["inboxList", "threadView"],
+    ArrowUp: ["inboxList", "threadView"],
+    PageDown: ["threadView"],
+    PageUp: ["threadView"],
+    Enter: ["inboxList", "threadView"],
+    ":": ["threadView"],
+    ";": ["threadView"],
+  };
+
+  // The binding a keydown records as: "e", "#", "Shift+H", "Mod+U", "PageUp".
+  // Case comes from Shift alone, as it does in the engine, so Caps Lock changes
+  // nothing. "" for a lone modifier press.
+  function bindingFromEvent(e) {
+    let k = String(e.key || "");
+    if (!k || ["Shift", "Control", "Alt", "Meta"].includes(k)) return "";
+    if (k === " ") k = "Space";
+    if (k.length > 1) return k;
+    const mods = [];
+    if (e.metaKey) mods.push("Mod");
+    if (e.ctrlKey) mods.push("Ctrl");
+    if (e.altKey) mods.push("Alt");
+    if (/[a-z]/i.test(k)) {
+      if (e.shiftKey) mods.push("Shift");
+      // The catalog writes a modified letter upper case ("Mod+U").
+      k = mods.length ? k.toUpperCase() : k.toLowerCase();
+    }
+    return mods.concat(k).join("+");
+  }
+
+  // The binding for recorded parts. In a "g ..." chord the engine reads only
+  // which key comes second, not its case.
+  function bindingFromParts(parts) {
+    if (parts.length < 2) return parts[0] || "";
+    return parts[0] + " " + parts[1].replace(/^Shift\+([A-Z])$/, (_, k) => k.toLowerCase());
+  }
+
+  // One spelling per key, for comparing: older recordings say "Mod+u", and the
+  // engine lets Ctrl stand in for Mod.
+  function sameKey(a, b) {
+    const norm = (s) => String(s).replace(/((?:Mod|Ctrl|Alt|Shift)\+)([a-z])$/, (_, m, k) => m + k.toUpperCase()).replace(/^Ctrl\+/, "Mod+");
+    return norm(a) === norm(b);
+  }
+
+  function contextsOf(id) {
+    const entry = commands.find((c) => c.id === id);
+    return entry && entry.contexts && entry.contexts.length ? entry.contexts : DEFAULT_CONTEXTS;
+  }
+
+  // The other commands that already have this key somewhere `id` would use it.
+  // Can be two: a list command and a conversation command may share a key.
+  function keyCollisions(binding, id, overrides) {
+    const mine = contextsOf(id);
+    return commands.filter(
+      (c) => c.id !== id && contextsOf(c.id).some((ctx) => mine.includes(ctx)) && keysFor(c.id, overrides).some((k) => sameKey(k, binding))
+    );
+  }
+
+  // Overrides after giving `binding` to `id`, taken from every command it
+  // collides with so the key means one thing in each context.
+  function withBinding(binding, id, overrides) {
+    const next = { ...overrides, [id]: [binding] };
+    for (const c of keyCollisions(binding, id, overrides)) {
+      next[c.id] = keysFor(c.id, overrides).filter((k) => !sameKey(k, binding)); // may be []: unbound
+    }
+    return next;
+  }
+
+  // Why `id` can't have this key, or "" when it can (perhaps by taking it from
+  // other commands, see keyCollisions).
+  function keyProblem(binding, id, overrides, paletteHotkey) {
+    const shown = displayBinding(binding);
+    const parts = binding.split(" ");
+    if (binding === "g") return "g starts the two-key shortcuts (g i, g t…). Press g, then another key.";
+    if (parts.length > 1) {
+      if (/^[0-8]$/.test(parts[1])) return shown + " switches accounts.";
+      if (parts[1].length > 1) return "After g, press one letter, number or symbol.";
+    }
+    if (ENGINE_KEYS[binding] && ENGINE_KEYS[binding].some((ctx) => contextsOf(id).includes(ctx))) {
+      return shown + " is built in for moving around mail. Pick another key.";
+    }
+    if (parts.length === 1 && binding.length > 1 && binding.includes("+")) {
+      const hotkey = normalizePaletteHotkey(binding);
+      if (sameKey(hotkey, normalizePaletteHotkey(paletteHotkey))) return shown + " opens the command palette.";
+      if (RESERVED_PALETTE_KEYS.has(hotkey.replace(/^Ctrl\+/, "Mod+"))) return shown + " is a browser or editing shortcut.";
+    }
+    const taken = keyCollisions(binding, id, overrides).find((c) => c.fixed);
+    if (taken) return shown + " is built in for " + taken.title + ".";
+    return "";
+  }
+
   // True when the keydown is Cmd/Ctrl+K inside a rich-text editor that has
   // text selected: that is Gmail's (and Calendar's) "insert link" shortcut, so
   // the palette leaves it alone and the editor gets the real keystroke.
@@ -240,5 +340,6 @@
     DEFAULT_CONTEXTS, commands, keysFor, displayBinding, displayKeyPart, modLabel,
     PALETTE_DEFAULT, normalizePaletteHotkey, paletteBindingFromEvent, matchesPaletteHotkey,
     paletteHotkeyProblem, isEditorLinkShortcut,
+    bindingFromEvent, bindingFromParts, sameKey, keyCollisions, withBinding, keyProblem,
   };
 })();

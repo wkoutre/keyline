@@ -15,6 +15,9 @@
   // Named times of day. "tonight" also implies today.
   const PARTS = { morning: 8, noon: 12, afternoon: 13, evening: 18, tonight: 20, midnight: 0 };
 
+  // A day of the month on its own or as an ordinal: "3", "3rd".
+  const DAY_NUM = /^\d{1,2}(st|nd|rd|th)?$/;
+
   function at(base, h, m) {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m || 0, 0, 0);
     return d;
@@ -89,10 +92,15 @@
 
   // Parse free text into a future Date, or null when it can't be read or the
   // result is not in the future. `now` defaults to the current time.
-  function parse(text, now) {
+  // opts.past returns a past result too, so a picker can say "that has passed"
+  // instead of "can't read".
+  function parse(text, now, opts) {
+    const allowPast = !!(opts && opts.past);
     now = now || new Date();
     const raw = String(text || "").toLowerCase().trim();
     if (!raw) return null;
+    // "dec 3 at 2030" is a time, and without this it would read as a year.
+    if (/\bat\s+20\d{2}\b/.test(raw)) return null;
     const s = raw
       .replace(/,/g, " ")
       .replace(/\bat\b/g, " ")
@@ -109,7 +117,9 @@
       if (unit === "m") return new Date(now.getTime() + n * 60000);
       if (unit === "h") return new Date(now.getTime() + n * 3600000);
       const days = unit === "w" ? n * 7 : n;
-      return at(addDays(now, Math.round(days)), DEFAULT_HOUR, 0);
+      // Whole days land on a morning; "0.5d" and "1.5d" mean that much time.
+      if (days % 1) return new Date(now.getTime() + days * DAY_MS);
+      return at(addDays(now, days), DEFAULT_HOUR, 0);
     }
 
     const toks = s.split(" ");
@@ -131,37 +141,38 @@
       if (t === "this") continue;
       if (Object.prototype.hasOwnProperty.call(PARTS, t)) { part = PARTS[t]; continue; }
 
+      // A date with a month name: "dec 3", "december 3rd", "15 jan", "3rd dec",
+      // with an optional year after it. Read whole, before any number in it can
+      // be taken for a clock ("15 jan" is not 3 PM).
+      const dayFirst = DAY_NUM.test(t) && monthOf(nx) >= 0;
+      const mo = monthOf(dayFirst ? nx : t);
+      if (mo >= 0) {
+        const dn = dayFirst ? t : nx;
+        // "dec 3pm" and "dec 3 pm" name no day.
+        if (day || !DAY_NUM.test(dn || "") || (!dayFirst && /^(am|pm|a|p)$/.test(toks[i + 2] || ""))) return null;
+        i++;
+        const yr = /^20\d{2}$/.test(toks[i + 1] || "") ? parseInt(toks[++i], 10) : null;
+        day = monthDay(now, mo, parseInt(dn, 10), yr);
+        if (!day) return null;
+        continue;
+      }
+
       const c = parseClock(t, nx);
       if (c) {
-        // "dec 3" / "3 dec": a number next to a month is a date, not a clock.
-        const prev = toks[i - 1];
-        const isDayOfMonth =
-          !c.explicit && !/[:]/.test(t) && ((prev && monthOf(prev) >= 0) || (nx && monthOf(nx) >= 0));
-        if (isDayOfMonth) continue; // the month branch reads it
         if (clock) return null; // two clocks: ambiguous
         clock = c;
         if (c.consumedNext) i++;
         continue;
       }
 
-      // Month name with a day: "dec 3", "december 3rd", "3 dec".
-      const mo = monthOf(t);
-      if (mo >= 0) {
-        let dn = null;
-        if (nx && /^\d{1,2}(st|nd|rd|th)?$/.test(nx)) { dn = parseInt(nx, 10); i++; }
-        else if (toks[i - 1] && /^\d{1,2}(st|nd|rd|th)?$/.test(toks[i - 1])) dn = parseInt(toks[i - 1], 10);
-        if (!dn) return null;
-        day = monthDay(now, mo, dn);
-        if (!day) return null;
-        continue;
-      }
-      if (/^\d{1,2}(st|nd|rd|th)$/.test(t)) continue; // day-of-month taken by the month branch
-
-      // Numeric date: 12/3, 12/3/26, 12/3/2026 (US month/day).
+      // Numeric date: 12/3, 12/3/26, 12/3/2026 (US month/day). A first number no
+      // month has (15/1) can only be the day.
       const nd = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(t);
       if (nd) {
         const yr = nd[3] ? (nd[3].length === 2 ? 2000 + parseInt(nd[3], 10) : parseInt(nd[3], 10)) : null;
-        day = monthDay(now, parseInt(nd[1], 10) - 1, parseInt(nd[2], 10), yr);
+        const a = parseInt(nd[1], 10);
+        const b = parseInt(nd[2], 10);
+        day = a > 12 ? monthDay(now, b - 1, a, yr) : monthDay(now, a - 1, b, yr);
         if (!day) return null;
         continue;
       }
@@ -187,7 +198,10 @@
       return null;
     }
 
-    if (weekday >= 0) {
+    if (weekday >= 0 && day) {
+      // "fri dec 4": the date is the answer, and the weekday has to agree.
+      if (day.getDay() !== weekday) return null;
+    } else if (weekday >= 0) {
       const today = now.getDay();
       let delta = (weekday - today + 7) % 7;
       if (nextWeekday && delta === 0) delta = 7;
@@ -197,7 +211,7 @@
     }
     if (day) {
       const cand = at(day, h, m);
-      return cand > now ? cand : null;
+      return cand > now || allowPast ? cand : null;
     }
     // A time alone: today if still ahead, else tomorrow.
     let cand = at(now, h, m);

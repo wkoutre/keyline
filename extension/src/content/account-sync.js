@@ -16,6 +16,10 @@
 // lingers and switching to it redirects Gmail to /u/0 (looks like "switching is
 // broken"). Two defenses below: a full Gmail snapshot REPLACES the map
 // (ingestSnapshot), and even a merge enforces one-email-one-index (ingest).
+//
+// Names the person typed are theirs: they live in accountLabels, keyed by email,
+// and nothing here overwrites them. Only a name typed for a row whose email was
+// not known yet sits in accountNames; once that email arrives, keep() moves it.
 window.InboxKeys = window.InboxKeys || {};
 
 (function () {
@@ -34,6 +38,20 @@ window.InboxKeys = window.InboxKeys || {};
     return out;
   }
 
+  // Labels plus every typed name in `prev` whose account is now identified in
+  // `next`, or null when there is nothing to move.
+  function keep(prev, next) {
+    const labels = { ...(InboxKeys.storage.get("accountLabels") || {}) };
+    let moved = false;
+    for (const [idx, was] of Object.entries(prev)) {
+      const email = next[idx];
+      if (!was || !email || was === email || emailRe.test(was) || labels[email]) continue;
+      labels[email] = was;
+      moved = true;
+    }
+    return moved ? { accountLabels: labels } : null;
+  }
+
   // Merge one or more {index,email} into the map. Enforces a bijection: when an
   // email arrives at a new index, any OTHER index still holding that email is
   // dropped, so an account that Google moved to a new /u/N never lingers at its
@@ -43,7 +61,8 @@ window.InboxKeys = window.InboxKeys || {};
     if (!storage) return false;
     const clean = sanitize(list);
     if (!clean.length) return false;
-    const names = { ...(storage.get("accountNames") || {}) };
+    const prev = storage.get("accountNames") || {};
+    const names = { ...prev };
     let changed = false;
     for (const { idx, email } of clean) {
       const key = String(idx);
@@ -58,7 +77,7 @@ window.InboxKeys = window.InboxKeys || {};
         changed = true;
       }
     }
-    if (changed) storage.set({ accountNames: names });
+    if (changed) storage.set({ accountNames: names, ...keep(prev, names) });
     return changed;
   }
 
@@ -83,7 +102,7 @@ window.InboxKeys = window.InboxKeys || {};
     const nextKeys = Object.keys(next);
     const same = prevKeys.length === nextKeys.length && nextKeys.every((k) => prev[k] === next[k]);
     if (same) return false;
-    storage.set({ accountNames: next });
+    storage.set({ accountNames: next, ...keep(prev, next) });
     return true;
   }
 

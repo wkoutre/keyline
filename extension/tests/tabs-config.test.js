@@ -112,7 +112,7 @@ async function flush() {
     click(w, modal.querySelector(".inboxkeys-cfg-save"));
     await flush();
 
-    assert.equal(w.InboxKeys.storage.get("keyOverrides").archive[0], "Ctrl+e", "recorder should persist Ctrl plus letter shortcuts");
+    assert.equal(w.InboxKeys.storage.get("keyOverrides").archive[0], "Ctrl+E", "recorder should persist Ctrl plus letter shortcuts");
   }
 
   {

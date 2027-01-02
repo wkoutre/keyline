@@ -712,19 +712,25 @@ function wireList(w) {
     assert.equal(newer, true, "Shift+P pages back by clicking Newer");
   }
 
-  // From search results with the search box focused (searchEditing armed): paging
-  // must still work, like Tab, since it sits before the editable guard.
+  // From search results with focus left in the search box (the search was
+  // submitted): paging must still work, like Tab, since it sits before the
+  // editable guard. Once the person edits the query, capitals are text.
   {
     const w = load(pager, "#search/promo");
     let older = false;
     w.document.querySelector('[aria-label="Older"]').addEventListener("click", () => { older = true; });
     const search = w.document.querySelector('input[name="q"]');
-    w.InboxKeys.hotkeys.armSearchEditing();
     search.focus();
 
     const n = press(w, "N", { target: search, shiftKey: true });
     assert.equal(n.defaultPrevented, true, "Shift+N is claimed even with the search box focused");
     assert.equal(older, true, "Shift+N pages search results forward");
+
+    older = false;
+    w.InboxKeys.hotkeys.armSearchEditing();
+    const typed = press(w, "N", { target: search, shiftKey: true });
+    assert.equal(typed.defaultPrevented, false, "a capital N types while a search is being written");
+    assert.equal(older, false, "and the list stays on its page");
   }
 
   // Paging pins the NEW page to the top. Gmail loads the next page async and
@@ -841,9 +847,16 @@ function wireList(w) {
 {
   const w = loadFiveTabs(listFixture(), "#inbox");
   const search = w.document.querySelector('input[name="q"]');
-  w.InboxKeys.hotkeys.armSearchEditing();
   search.focus();
 
+  // While a search is being written, Tab is the browser's.
+  w.InboxKeys.hotkeys.armSearchEditing();
+  const typing = press(w, "Tab", { target: search });
+  assert.equal(typing.defaultPrevented, false, "Tab is left alone while a search is being written");
+  assert.equal(w.location.hash, "#inbox", "and does not throw the search away");
+
+  w.location.hash = "#inbox?compose=new"; // any navigation ends the writing
+  w.dispatchEvent(new w.Event("hashchange"));
   const event = press(w, "Tab", { target: search });
 
   assert.equal(event.defaultPrevented, true, "Tab should be claimed from a focused Gmail search box on the list");
@@ -857,9 +870,9 @@ function wireList(w) {
   const search = w.document.querySelector('input[name="q"]');
   search.focus();
 
+  assert.equal(w.InboxKeys.gmail.getContext(), "searchFocused", "fixture should exercise the searchFocused context");
   const event = press(w, "Tab", { target: search });
 
-  assert.equal(w.InboxKeys.gmail.getContext(), "searchFocused", "fixture should exercise the searchFocused context");
   assert.equal(event.defaultPrevented, true, "Tab should be claimed from searchFocused when a list surface is visible");
   assert.equal(w.location.hash, "#search/in%3Ainbox%20is%3Aunread", "Tab should cycle from searchFocused list state");
 }

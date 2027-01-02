@@ -9,14 +9,8 @@ window.InboxKeys = window.InboxKeys || {};
   const { gmail, storage } = InboxKeys;
 
   async function rememberCurrent() {
-    const idx = String(gmail.accountIndex());
     const email = gmail.currentEmail();
-    if (!email) return;
-    const names = { ...(storage.get("accountNames") || {}) };
-    if (names[idx] !== email) {
-      names[idx] = email;
-      await storage.set({ accountNames: names });
-    }
+    if (email) InboxKeys.accountSync.ingest([{ index: gmail.accountIndex(), email }]);
   }
 
   function known() {
@@ -54,7 +48,8 @@ window.InboxKeys = window.InboxKeys || {};
   // ---- Configure accounts modal -----------------------------------------
   // Gmail's account chooser is a cross-origin iframe we can't read, so we let
   // the user list their accounts once: row N maps to /mail/u/N. Stored in
-  // accountNames and surfaced in the palette + the g 0–g 8 chords.
+  // accountNames and surfaced in the palette + the g 0–g 8 chords. A row can also
+  // be given a name of the user's own ("Work"); see storage.saveAccounts.
 
   let cfg = null;
 
@@ -74,7 +69,7 @@ window.InboxKeys = window.InboxKeys || {};
     // ones). Extra empty rows are dropped on save.
     const count = Math.max(9, maxLearned + 1);
     const working = [];
-    for (let i = 0; i < count; i++) working.push({ index: i, email: names[String(i)] || "" });
+    for (let i = 0; i < count; i++) working.push({ index: i, email: names[String(i)] || "", value: storage.accountName(i) });
 
     cfg = document.createElement("div");
     cfg.className = "inboxkeys-overlay inboxkeys-overlay--open inboxkeys-cfg-overlay";
@@ -83,7 +78,7 @@ window.InboxKeys = window.InboxKeys || {};
         <div class="inboxkeys-cfg-head">
           <div>
             <div class="inboxkeys-cfg-title">Accounts</div>
-            <div class="inboxkeys-cfg-sub">Each row is a signed-in Google account. Order matches Gmail's <code>/u/0</code>, <code>/u/1</code>… Switch with <code>g 0</code>–<code>g 8</code> or from the palette.</div>
+            <div class="inboxkeys-cfg-sub">Each row is a signed-in Google account. Type over an email to give it your own name. Order matches Gmail's <code>/u/0</code>, <code>/u/1</code>… Switch with <code>g 0</code>–<code>g 8</code> or from the palette.</div>
           </div>
           <button class="inboxkeys-cfg-x" aria-label="Close">esc</button>
         </div>
@@ -109,9 +104,9 @@ window.InboxKeys = window.InboxKeys || {};
         row.className = "inboxkeys-cfg-row";
         row.innerHTML = `
           <span class="inboxkeys-cfg-acct-key">g ${acc.index}${acc.index === cur ? " ·" : ""}</span>
-          <input class="inboxkeys-cfg-query inboxkeys-cfg-acct-email" value="${escapeAttr(acc.email)}" placeholder="name@gmail.com (account u/${acc.index})" />
+          <input class="inboxkeys-cfg-query inboxkeys-cfg-acct-email" value="${escapeAttr(acc.value)}" title="${escapeAttr(acc.email)}" placeholder="name@gmail.com (account u/${acc.index})" />
           <button class="inboxkeys-cfg-del" title="Remove">✕</button>`;
-        row.querySelector(".inboxkeys-cfg-acct-email").addEventListener("input", (e) => (working[i].email = e.target.value.trim()));
+        row.querySelector(".inboxkeys-cfg-acct-email").addEventListener("input", (e) => (working[i].value = e.target.value.trim()));
         row.querySelector(".inboxkeys-cfg-del").addEventListener("click", () => {
           working.splice(i, 1);
           working.forEach((a, n) => (a.index = n)); // reindex: rows are positional
@@ -123,17 +118,13 @@ window.InboxKeys = window.InboxKeys || {};
     renderRows();
 
     cfg.querySelector(".inboxkeys-cfg-add").addEventListener("click", () => {
-      working.push({ index: working.length, email: "" });
+      working.push({ index: working.length, email: "", value: "" });
       renderRows();
     });
     cfg.querySelector(".inboxkeys-cfg-cancel").addEventListener("click", closeConfig);
     cfg.querySelector(".inboxkeys-cfg-x").addEventListener("click", closeConfig);
     cfg.querySelector(".inboxkeys-cfg-save").addEventListener("click", async () => {
-      const map = {};
-      working.forEach((a, i) => {
-        if (a.email) map[String(i)] = a.email;
-      });
-      await storage.set({ accountNames: map });
+      await storage.saveAccounts(working);
       closeConfig();
       InboxKeys.toast("Accounts saved");
     });
