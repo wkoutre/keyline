@@ -88,12 +88,13 @@ async function calendar(html, stored) {
   return c;
 }
 async function extensionPage(rel, stored) {
-  const dom = new JSDOM(read(rel).replace(/<script src="[^"]+"><\/script>/g, ""), { url: "chrome-extension://id/" + rel, runScripts: "outside-only" });
+  const dom = new JSDOM(read(rel), { url: "chrome-extension://id/" + rel, runScripts: "outside-only" });
   const w = dom.window;
   w.chrome = makeChrome(stored);
   w.fetch = async () => ({ json: async () => [] });
   w.Element.prototype.scrollIntoView = () => {};
-  for (const m of read(rel).matchAll(/<script src="([^"]+)"><\/script>/g)) w.eval(read(path.posix.join(path.posix.dirname(rel), m[1])));
+  // "outside-only" never runs the page's own tags, so run their files here.
+  for (const tag of w.document.querySelectorAll("script[src]")) w.eval(read(path.posix.join(path.posix.dirname(rel), tag.getAttribute("src"))));
   await tick(10);
   return w;
 }
