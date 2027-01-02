@@ -13,6 +13,7 @@
   hotkeys.install();
   if (InboxKeys.undoSend) InboxKeys.undoSend.start();
   tabs.init();
+  InboxKeys.listnav.init();
   if (InboxKeys.contacts) InboxKeys.contacts.init();
 
   // Learn the current account, and re-check as Gmail re-renders / navigates.
@@ -28,11 +29,20 @@
   // Gmail mutates the DOM heavily after load; one delayed pass catches the avatar.
   setTimeout(learn, 4000);
 
-  // React to settings changes from the popup/options pages live.
-  storage.onChange(() => {});
+  // Keyline switched off while this tab is open: put away whatever is on screen.
+  // The tab bar, focus mode, contact sidebar and list cursor follow the switch
+  // in their own modules.
+  storage.onChange((_, changes) => {
+    if (!changes || !changes.enabled || storage.get("enabled") !== false) return;
+    palette.hide();
+    if (InboxKeys.hints) InboxKeys.hints.stop();
+    if (InboxKeys.cheatsheet) InboxKeys.cheatsheet.hide();
+    if (InboxKeys.share) InboxKeys.share.close();
+  });
 
   // Let the popup/background drive the content script via messages.
   chrome.runtime.onMessage.addListener((msg) => {
+    if (storage.get("enabled") === false) return; // switched off: nothing to open
     if (msg && msg.type === "inboxkeys:open-palette") palette.show();
     if (msg && msg.type === "inboxkeys:open-tabs-config") tabs.openConfig();
     if (msg && msg.type === "inboxkeys:open-cheatsheet") {

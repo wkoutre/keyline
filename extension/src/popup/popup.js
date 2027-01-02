@@ -14,6 +14,9 @@ function say(msg) {
 
 function showEnabled(on) {
   document.body.classList.toggle("off", !on);
+  // Out of reach for the keyboard too, not only dimmed: with Keyline off these
+  // buttons have nothing to run.
+  $("body").toggleAttribute("inert", !on);
   $("enabled-label").textContent = on ? "On" : "Off";
 }
 
@@ -44,8 +47,7 @@ async function init() {
     }
     const m = url.match(/\/mail\/u\/(\d+)\//);
     const idx = m ? m[1] : "0";
-    const names = s.accountNames || {};
-    $("account").textContent = names[idx] || `Gmail account ${idx}`;
+    $("account").textContent = settings.accountName(idx) || `Gmail account ${idx}`;
   });
 }
 

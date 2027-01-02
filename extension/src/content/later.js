@@ -38,6 +38,19 @@ window.InboxKeys = window.InboxKeys || {};
     // not 3 PM: reminders are counted in days.
     const when = WHEN.parse(kind === "followup" && /^\d{1,3}$/.test(query) ? query + "d" : query, now);
     if (!when) {
+      // Readable, but over already ("today 9am" at noon). Say that instead of
+      // "can't read", which sends people looking for another spelling.
+      if (WHEN.parse(query, now, { past: true })) {
+        return [
+          {
+            id: "later-past",
+            title: `"${query}" has already passed`,
+            group: "Typed time",
+            hint: "pick a later time",
+            run: () => InboxKeys.toast(`"${query}" has already passed`, { kind: "warn" }),
+          },
+        ];
+      }
       // A query that names a preset ("mon", "later") is still being filtered;
       // only say "can't read" when nothing else matches either.
       return [

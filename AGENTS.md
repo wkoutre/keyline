@@ -23,8 +23,10 @@ Chrome MV3. Content scripts share a single `window.InboxKeys` namespace and load
 src/shared/hashutil.js    pure hash helpers (thread detection, parent hash). Unit-tested in Node.
 src/shared/keymap.js      command catalog: ids, titles, default keys, contexts, fixed flag.
                           Loaded both as first content script AND by options.html.
+src/shared/writing.js     remember()/resume() the text field and caret an overlay took the keyboard from, plus
+                          isEditable. Used by the Gmail palette and every Calendar overlay.
 src/content/storage.js    chrome.storage wrapper + DEFAULTS (tabs, toggles, keyOverrides). Settings live in
-                          chrome.storage.sync; LOCAL_ONLY keys (accountNames, paletteRecents) stay local.
+                          chrome.storage.sync; LOCAL_ONLY keys (accountNames, accountLabels, paletteRecents) stay local.
                           Also loaded by popup.html and options.html; never call chrome.storage directly.
 src/content/toast.js      small toast UI.
 src/content/gmail.js      THE CORE. realClick, getContext, inThread, setHash, reply/replyAll/
@@ -75,6 +77,8 @@ The real list IS available same-origin, but only as a page (MAIN-world) global: 
 
 `account-sync.js` (ISOLATED world, mail+calendar) listens for that message (guards `e.source===window`, origin, and an `__inboxkeys` marker), validates every `{index,email}` (integer 0–25, email regex), and merges into the shared `accountNames` map. Because `accountNames` is shared `chrome.storage` and `storage.onChange` is wired, enumerating once on Gmail populates emails for BOTH surfaces — Calendar's `gbar` usually carries only the current account, so Calendar relies on the map Gmail filled. The palettes (`commands.js accountCommands`, `gcal-ui.js accountSwitchCommands`) now show EXACTLY the known accounts (every row an email); only on a cold machine where nothing is known yet do they fall back to the g 0–g 8 slots so switching still works.
 
+Names people type: `accountNames` is what was detected, `accountLabels` (`{ email: "Work" }`) is what the person calls an account. They are keyed by email so a name follows its account when Google reorders `/u/N`, and detection never overwrites one. Show an account with `storage.accountName(index)`, save an edited list with `storage.saveAccounts(rows)`, and report a detected email through `accountSync.ingest`; never write `accountNames` directly.
+
 Testing: `extractAccounts` is dual-exported (Node branch when `window` is undefined) and unit-tested against synthetic gbar-shaped graphs (`tests/account-bridge.test.js`); the receiver's `ingest` is exposed as `InboxKeys.accountSync.ingest` and tested in the jsdom harness. The full extract→postMessage→validate path was verified live against real Gmail (9 accounts, correct indices). The MAIN-world injection itself can only be confirmed after an extension reload.
 
 ## The changelog (scripts/gen-changelog.py)
@@ -90,10 +94,12 @@ The settings page's Changelog section, the palette row "What's new in Keyline (c
 
 Preferences sync between computers through `chrome.storage.sync`, the browser's own sync. No new permission (`storage` covers both areas), no Keyline account, no server. Rules:
 
-- Every key in `DEFAULTS` syncs unless it is in `LOCAL_ONLY` (`accountNames`: /u/N order differs per machine; `paletteRecents`: changes every palette run and would burn the sync write quota). A new setting syncs by default; add it to `LOCAL_ONLY` only if it describes the machine, not the user.
+- Every key in `DEFAULTS` syncs unless it is in `LOCAL_ONLY` (`accountNames`: /u/N order differs per machine; `accountLabels`: names those emails; `paletteRecents`: changes every palette run and would burn the sync write quota). A new setting syncs by default; add it to `LOCAL_ONLY` only if it describes the machine, not the user.
 - One-time migration per machine (`syncMigrated` in local): pre-sync local values are pushed up only where sync has no value yet, so a second machine adopts the synced setup. `keyOverrides` merges (synced entry wins per command).
 - Quota: a value over `QUOTA_BYTES_PER_ITEM` (8 KB) or any failing sync write (total quota, rate limit) is kept in local and listed in `syncOverflow`; that local copy wins on load until a later sync write of the key succeeds. The user gets a toast and the options page lists the unsynced keys.
 - Extension ID: `chrome.storage.sync` is keyed by extension ID, and an unpacked copy without a manifest `key` gets an ID hashed from its folder path, so two unpacked copies (or unpacked vs the store build) never share synced settings. `manifest.json` pins the Web Store item's public key, so every copy is `ndemgnbgodahfbbachpcefknleljgboj`; `release.sh` strips `key` from the zip because the Web Store refuses it (`tests/extension-id.test.js`). Sync still needs the browser signed in to Google with extension sync on; a Chromium browser without Google sync keeps `storage.sync` on that machine only.
+- A setting nothing reads any more goes in `RETIRED`: `load()` deletes it from sync and local. `calendarFeeds` is there because it held the private iCal links people pasted into the Calendar layer; those go to Calendar's own form and are never stored.
+- `enabled` is the master switch and every surface follows it live: each module that draws something reacts to `changes.enabled` itself (tab bar, focus mode, contact sidebar, list cursor, Calendar layer), and `content.js` closes the overlays and ignores the popup's messages. Switched off, a module must not change the saved setting (the contact sidebar stays `contactSidebar: true`). `hotkeysEnabled` off keeps the palette and stops the rest, on Calendar too.
 - `onChange` reads each key only from the area that owns it, so stale copies in the other area are ignored. Popup, options and service worker go through `InboxKeys.storage`, never `chrome.storage.*` directly (pinned by `tests/storage.test.js`).
 
 ## Themes (src/shared/theme.js + themes.css)
@@ -124,6 +130,8 @@ The engine uses a capture-phase keydown listener and `consume(e)` (preventDefaul
 
 `storage.paletteHotkey` (default `Mod+K`) is one modified key, recorded in Settings ("Open the command palette" row) and matched by `InboxKeys_KEYMAP.matchesPaletteHotkey` in `keymap.js`, which Gmail (`hotkeys.js`), Calendar (`gcal-ui.js`), the options recorder and the popup all share. Letters and digits match by `e.code`, so Option+K on a Mac (e.key `˚`) works. `normalizePaletteHotkey` upgrades the old dropdown's lowercase values (`mod+k`, `mod+j`, `mod+/`). `paletteHotkeyProblem` refuses a key without Cmd/Ctrl/Option (the palette fires while typing, so a bare key would eat text), browser/editing keys (Cmd+C/V/X/A/Z/T/W/N/...), and keys already bound to a Keyline command.
 
+Both command recorders (options page and in-Gmail modal) share `bindingFromEvent`, `bindingFromParts`, `keyProblem` and `keyCollision` in `keymap.js`. `keyProblem` refuses what would never run: keys the engine handles before looking up bindings (`ENGINE_KEYS`, per context), `g` alone, `g 0` to `g 8`, the palette key, browser keys, and fixed commands' keys. A new special-cased key in `hotkeys.js` must be added to `ENGINE_KEYS`.
+
 Insert-link rule: Cmd/Ctrl+K inside a contenteditable editor WITH a non-empty selection inside that editor (`isEditorLinkShortcut`) is left unconsumed so Gmail's (and Calendar's) own insert-link handles it. With just a caret, Cmd+K still opens the palette; with the palette already open, it still closes it. Remapping the palette key makes Cmd+K entirely Gmail's.
 
 ## Overlays own the keyboard
@@ -131,6 +139,8 @@ Insert-link rule: Cmd/Ctrl+K inside a contenteditable editor WITH a non-empty se
 From the instant the palette (or a `palette.choose` picker) opens, any unmodified key whose target is not the palette input is consumed by the engine and fed to the filter (`palette.typeKey`; printable keys append, Backspace deletes), and `openWith` focuses the input synchronously. Before this, keys typed in the moment before focus landed reached Gmail's native shortcuts as trusted keystrokes (f/c/u/s fired on a real thread). Keyline settings modals (`.inboxkeys-cfg-overlay`, tabs and accounts) stop propagation of every non-editable, non-Escape, non-Mod key so neither our hotkeys nor Gmail's act behind them (stopPropagation, not stopImmediate, so the modal's own recorder and Escape listeners still run; printable keys are also preventDefault'ed, because Gmail's native shortcuts act on the keypress, which only a cancelled keydown suppresses: verified live, j j o on a focused settings button opened a conversation). The cheat sheet swallows keys through its own window capture listener; the Calendar overlay feeds stray keys to its search box. Tests: hotkeys.test.js and gcal-ui.test.js.
 
 The palette also gives the keyboard back. `openWith` remembers the text field that had focus and its caret (`rememberWriting`), and `hide` restores both, however the palette closes: Escape, the hotkey, a click outside, or running a command. Before this, focus stayed on the page after a close and the rest of the sentence ran as shortcuts (it archived mail). Restoring the range is not optional: `focus()` alone puts Gmail's caret at the start of the message (verified live, Dec 2026). The exception is the search box: not after running a command, and not when Gmail merely left focus there after a submitted search (`isLeftoverSearchFocus`), because it would take the shortcuts typed on the results. Tests: `tests/drafts.test.js`.
+
+Every Calendar overlay does the same through `takeKeyboard` / `giveKeyboardBack` in `gcal-ui.js`; it leaves focus alone when the person clicked into another field.
 
 ## Hash routing (hashutil.js)
 
@@ -167,6 +177,8 @@ These selectors were verified live in Chrome and are mirrored in the test fixtur
 
 ```
 tr.zA                              a list row
+.at, .hN, .aim                     label chips and sidebar labels (SEL.labelName). They carry the label's own name, so a
+                                   label called "Archive" looks like the Archive button; control lookups skip them
 [role="checkbox"]                  per-row select control
 [gh="tl"]                          the thread list area
 [data-message-id]                  a rendered message in a thread
@@ -319,12 +331,12 @@ Live-testing safety: when testing against real Gmail, take no destructive action
 - Per-command key remapping via the options page (`keyOverrides` in storage); engine-special-cased keys are shown read-only.
 - Account switching g0 through g8 to /mail/u/N, with palette entries labelled by email for EVERY signed-in account (auto-enumerated from the OneGoogle bar on Gmail and shared to Calendar; see "Account enumeration"). Manual "Configure accounts…" remains as an override/fallback.
 - Calendar key: 0 opens a half-window calendar, 0 0 opens a new tab.
-- Split-inbox tab bar with a gear config modal. Each tab is a saved Gmail search driving the hash router. Tab / `]` and Shift+Tab / `[` cycle the tabs. Defaults: Inbox, Important and Starred, Other; "Reset to defaults" in the gear. Add/rename/remove, suggestion chips, persistence.
-- List cursor and multi-select over rows. Shift+Arrow is an anchor-based range (Shift+Down grows, Shift+Up shrinks and deselects the row it leaves).
+- Split-inbox tab bar with a gear config modal. Each tab is a saved Gmail search driving the hash router. Tab / `]` and Shift+Tab / `[` cycle the tabs, only when `tabs.canCycle()` and a list is showing (`onListPage`), and never while a search is being typed (`searchEditing`). Defaults: Inbox, Important and Starred, Other; "Reset to defaults" in the gear. Add/rename/remove, suggestion chips, persistence.
+- List cursor and multi-select over rows. The cursor is always drawn, so the first `e` or `j` never acts on an unmarked row: `listnav.syncCursor` repaints it (without scrolling) whenever Gmail rebuilds the list. Shift+Arrow is an anchor-based range (Shift+Down grows, Shift+Up shrinks and deselects the row it leaves).
 - Thread message navigation with j/k across message cards. Enter reply-alls. Escape exits an open reply first, then a second Escape goes back to the list. The colon key expands or collapses all messages.
 - "Verify Gmail selectors (smoke check)" in the palette: probes the `gmail.SEL` registry for the current surface, toasts a pass/fail summary, details in the console. First diagnostic step for any "key does nothing" report.
 - Failed actions toast "Gmail control not found: X" instead of silently eating the keystroke (paging excepted, see its caveat).
-- List paging with Shift+N (next/older page) and Shift+P (previous/newer page) via `gmail.nextPage()`/`prevPage()`. Two pager flavors: All Mail / Sent / labels use the toolbar buttons `aria-label="Older"`/`"Newer"`; SEARCH RESULTS keep that toolbar in the DOM but HIDDEN and expose their own visible pager `aria-label="Next results"`/`"Previous results"`. `nextPage`/`prevPage` try Older/Newer first, then fall through to Next/Previous results (`exactButton` filters by visibility, so the hidden ones are skipped). After the page turns, `listnav.page(dir)` waits for the hash to gain/lose its `/pN` segment, then pins the new page to the TOP with the cursor on row one (Gmail otherwise leaves the scroll near the bottom). Engine-special-cased before the editable guard so it also works from search where Gmail keeps the search box focused. CAVEAT: a Priority ("Important first") / sectioned inbox has NO global pager (sections use "Show more messages", and `#inbox/p2` redirects back to `#inbox`), so paging is a harmless no-op in that view. Verified live Jun 2026: `#all` → `#all/p2`, `#label/<x>` → `/p2`, `#search/<q>` → `/p2` (the last via "Next results").
+- List paging with Shift+N (next/older page) and Shift+P (previous/newer page) via `gmail.nextPage()`/`prevPage()`. Two pager flavors: All Mail / Sent / labels use the toolbar buttons `aria-label="Older"`/`"Newer"`; SEARCH RESULTS keep that toolbar in the DOM but HIDDEN and expose their own visible pager `aria-label="Next results"`/`"Previous results"`. `nextPage`/`prevPage` try Older/Newer first, then fall through to Next/Previous results (`exactButton` filters by visibility, so the hidden ones are skipped). After the page turns, `listnav.page(dir)` waits for the hash to gain/lose its `/pN` segment, then pins the new page to the TOP with the cursor on row one (Gmail otherwise leaves the scroll near the bottom). Engine-special-cased before the editable guard so it also works from search where Gmail keeps the search box focused (only leftover focus: while a search is being typed, N and P are letters). CAVEAT: a Priority ("Important first") / sectioned inbox has NO global pager (sections use "Show more messages", and `#inbox/p2` redirects back to `#inbox`), so paging is a harmless no-op in that view. Verified live Jun 2026: `#all` → `#all/p2`, `#label/<x>` → `/p2`, `#search/<q>` → `/p2` (the last via "Next results").
 
 ## Pending work
 

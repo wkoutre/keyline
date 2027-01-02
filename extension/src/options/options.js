@@ -309,17 +309,6 @@ function buildKeymapRow(cmd) {
   return row;
 }
 
-// Returns { id, title } of the FIRST other command whose effective keys
-// already include `binding`, or null when free.
-function findCollision(binding, selfId) {
-  const KM = window.InboxKeys_KEYMAP;
-  for (const cmd of KM.commands) {
-    if (cmd.id === selfId) continue;
-    if (effKeys(cmd).includes(binding)) return cmd;
-  }
-  return null;
-}
-
 // --- Recording a keystroke / chord ---------------------------------------
 
 function startRecording(cmd, cell, row) {
@@ -354,11 +343,8 @@ function onRecordKey(e) {
     commitRecording();
     return;
   }
-  // Ignore lone modifier presses; we capture them as part of the chord below.
-  if (key === "Shift" || key === "Control" || key === "Alt" || key === "Meta") return;
-
-  const token = keyToken(e);
-  if (!token) return;
+  const token = InboxKeys_KEYMAP.bindingFromEvent(e);
+  if (!token) return; // a modifier on its own: keep listening
 
   // Chord mode: a leading bare "g" arms ~800ms to capture a second key.
   if (recording.parts.length === 0 && token === "g") {
@@ -387,31 +373,13 @@ function onRecordKey(e) {
   commitRecording();
 }
 
-// Normalize a keydown into a binding token matching the catalog's style
-// (single chars like "e", "#", "/", "0"; modified keys like "Shift+G").
-function keyToken(e) {
-  let k = e.key;
-  if (k === " ") k = "Space";
-  if (k.length === 1) {
-    const mods = [];
-    if (e.metaKey) mods.push("Mod");
-    if (e.ctrlKey) mods.push("Ctrl");
-    if (e.altKey) mods.push("Alt");
-    // Shift only matters when it changes a letter; the produced char already
-    // reflects symbols, so only tag Shift for letters.
-    if (e.shiftKey && /[a-zA-Z]/.test(k)) {
-      mods.push("Shift");
-      k = k.toUpperCase();
-    }
-    return mods.length ? mods.join("+") + "+" + k : k;
-  }
-  return k; // named keys (Tab, ArrowUp…) kept verbatim
-}
-
 function onRecordOutside(e) {
   if (!recording) return;
   if (recording.cell.contains(e.target)) return; // clicks inside the cell are fine
-  if (recording.banner && recording.banner.contains(e.target)) return;
+  if (recording.banner) {
+    if (!recording.banner.contains(e.target)) cancelRecording(); // the question was left unanswered
+    return;
+  }
   // Blur commits, mirroring the spec.
   commitRecording();
 }
@@ -441,8 +409,14 @@ function commitRecording() {
     cancelRecording();
     return;
   }
-  const binding = parts.join(" ");
-  const clash = findCollision(binding, cmd.id);
+  const KM = window.InboxKeys_KEYMAP;
+  const binding = KM.bindingFromParts(parts);
+  const problem = KM.keyProblem(binding, cmd.id, keymapOverrides, paletteHotkey);
+  if (problem) {
+    showRefusedBanner(problem);
+    return; // wait for Try again / Cancel
+  }
+  const clash = KM.keyCollision(binding, cmd.id, keymapOverrides);
   if (clash) {
     showCollisionBanner(binding, clash);
     return; // wait for Replace / Cancel
@@ -452,7 +426,29 @@ function commitRecording() {
   saveBinding(cmd.id, binding);
 }
 
+// A key the command can't have: say why, and offer to record another.
+function showRefusedBanner(problem) {
+  if (!recording) return;
+  const { cmd } = recording;
+  showBanner(escapeHtml(problem), "Try again", () => {
+    cancelRecording();
+    const row = $("keymap").querySelector(`[data-id="${cmd.id}"]`);
+    if (row) startRecording(cmd, row.querySelector(".km-keys"), row);
+  });
+}
+
 function showCollisionBanner(binding, clash) {
+  showBanner(`${keyChips(binding)} is already bound to <strong>${escapeHtml(clash.title)}</strong>`, "Replace", () => {
+    const id = recording.cmd.id;
+    teardownRecording();
+    recording = null;
+    // Replace: take the key here, and strip it from the other command so the
+    // binding stays unique. (Other command falls back to its remaining keys.)
+    replaceBinding(id, binding, clash.id);
+  });
+}
+
+function showBanner(messageHtml, action, onAction) {
   if (!recording) return;
   // Stop listening for keys while the user decides, but keep recorder state.
   window.removeEventListener("keydown", onRecordKey, true);
@@ -465,20 +461,13 @@ function showCollisionBanner(binding, clash) {
   const banner = document.createElement("div");
   banner.className = "km-collision";
   banner.innerHTML =
-    `<span>${keyChips(binding)} is already bound to <strong>${escapeHtml(clash.title)}</strong></span>` +
-    `<span class="km-collision-actions"><button type="button" class="btn-ghost km-replace">Replace</button>` +
+    `<span>${messageHtml}</span>` +
+    `<span class="km-collision-actions"><button type="button" class="btn-ghost km-replace">${action}</button>` +
     `<button type="button" class="btn-ghost km-cancel">Cancel</button></span>`;
   recording.row.appendChild(banner);
   recording.banner = banner;
 
-  banner.querySelector(".km-replace").addEventListener("click", () => {
-    const id = recording.cmd.id;
-    teardownRecording();
-    recording = null;
-    // Replace: take the key here, and strip it from the other command so the
-    // binding stays unique. (Other command falls back to its remaining keys.)
-    replaceBinding(id, binding, clash.id);
-  });
+  banner.querySelector(".km-replace").addEventListener("click", onAction);
   banner.querySelector(".km-cancel").addEventListener("click", () => {
     cancelRecording();
   });
@@ -500,7 +489,7 @@ async function replaceBinding(id, binding, otherId) {
   const other = KM.commands.find((c) => c.id === otherId);
   const next = { ...keymapOverrides, [id]: [binding] };
   if (other) {
-    const remaining = effKeys(other).filter((k) => k !== binding);
+    const remaining = effKeys(other).filter((k) => !KM.sameKey(k, binding));
     next[otherId] = remaining; // may be [] → other command becomes unbound
   }
   keymapOverrides = next;
@@ -554,14 +543,18 @@ function renderAccounts(names) {
   entries.forEach(([idx, email]) => {
     const row = document.createElement("div");
     row.className = "acct";
-    row.innerHTML = `<span class="idx">u/${idx}</span><input data-idx="${idx}" value="${escapeHtml(email)}" />`;
+    row.innerHTML = `<span class="idx">u/${idx}</span><input data-idx="${idx}" title="${escapeHtml(email)}" value="${escapeHtml(settings.accountName(idx))}" />`;
     wrap.appendChild(row);
   });
   wrap.querySelectorAll("input").forEach((inp) =>
     inp.addEventListener("change", async () => {
-      const cur = { ...(settings.get("accountNames") || {}) };
-      cur[inp.dataset.idx] = inp.value;
-      await settings.set({ accountNames: cur });
+      const rows = Object.entries(settings.get("accountNames") || {}).map(([index, email]) => ({
+        index,
+        email,
+        value: index === inp.dataset.idx ? inp.value : settings.accountName(index),
+      }));
+      await settings.saveAccounts(rows);
+      renderAccounts(settings.get("accountNames") || {});
       flashSaved();
     })
   );

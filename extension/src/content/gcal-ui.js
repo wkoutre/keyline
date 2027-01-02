@@ -51,9 +51,10 @@ window.InboxKeys = window.InboxKeys || {};
     for (const i of indices) {
       if (i === cur) continue;
       const email = names[String(i)];
+      const name = storage && storage.accountName(i);
       cmds.push({
         id: "acct:" + i,
-        title: email ? `Switch to ${email}` : `Switch to calendar account u/${i}`,
+        title: email ? `Switch to ${name === email ? email : `${name} (${email})`}` : `Switch to calendar account u/${i}`,
         kind: "go",
         run: () => gcal.switchAccount(i),
       });
@@ -163,19 +164,10 @@ window.InboxKeys = window.InboxKeys || {};
       onSubmit: (url) => {
         const u = (url || "").trim();
         if (!u) return;
+        // The link is private, so it goes to Calendar's own form and nowhere else.
         gcal.addByUrl(u);
-        rememberFeed(u);
       },
     });
-  }
-
-  function rememberFeed(url) {
-    if (!storage) return;
-    const feeds = (storage.get("calendarFeeds") || []).slice();
-    if (!feeds.includes(url)) {
-      feeds.push(url);
-      storage.set({ calendarFeeds: feeds });
-    }
   }
 
   // ---- overlay UI --------------------------------------------------------
@@ -215,18 +207,46 @@ window.InboxKeys = window.InboxKeys || {};
     document.head.appendChild(style);
   }
 
-  function closeOverlay() {
-    if (overlay) {
-      overlay.remove();
-      overlay = null;
-    }
+  // The event field that had the keyboard when an overlay opened, and its
+  // caret. Closing gives both back, except when the person clicked into another
+  // field themselves (keepFocus).
+  let writing = null;
+
+  function takeKeyboard() {
+    if (!overlay && !inputOverlay) writing = InboxKeys.writing.remember();
   }
 
-  function closeInput() {
-    if (inputOverlay) {
-      inputOverlay.remove();
-      inputOverlay = null;
-    }
+  function giveKeyboardBack(keepFocus) {
+    if (overlay || inputOverlay) return;
+    const was = writing;
+    writing = null;
+    if (!keepFocus) InboxKeys.writing.resume(was);
+  }
+
+  function closeOverlay(keepFocus) {
+    if (!overlay) return;
+    const el = overlay;
+    overlay = null;
+    el.remove();
+    giveKeyboardBack(keepFocus === true);
+  }
+
+  function closeInput(keepFocus) {
+    if (!inputOverlay) return;
+    const el = inputOverlay;
+    inputOverlay = null;
+    el.remove();
+    giveKeyboardBack(keepFocus === true);
+  }
+
+  // A click beside the panel closes it. preventDefault keeps that click from
+  // taking the focus back off the field it was just given to.
+  function closeOnBackdrop(el, close) {
+    el.addEventListener("mousedown", (e) => {
+      if (e.target !== el) return;
+      e.preventDefault();
+      close();
+    });
   }
 
   // Stop password managers (1Password, LastPass, Bitwarden, Dashlane, Chrome)
@@ -255,11 +275,11 @@ window.InboxKeys = window.InboxKeys || {};
   function bindAutoClose(el, close) {
     el.addEventListener("focusout", (e) => {
       if (e.relatedTarget) {
-        if (!el.contains(e.relatedTarget)) close();
+        if (!el.contains(e.relatedTarget)) close(true);
         return;
       }
       setTimeout(() => {
-        if (el.isConnected && !el.contains(document.activeElement)) close();
+        if (el.isConnected && !el.contains(document.activeElement)) close(InboxKeys.writing.isEditable(document.activeElement));
       }, 0);
     });
   }
@@ -267,6 +287,7 @@ window.InboxKeys = window.InboxKeys || {};
   function openOverlay() {
     ensureStyles();
     closeOverlay();
+    takeKeyboard();
     const cmds = calendarCommands();
     overlay = document.createElement("div");
     overlay.className = `${PREFIX}-overlay`;
@@ -344,9 +365,7 @@ window.InboxKeys = window.InboxKeys || {};
         e.preventDefault();
       }
     });
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) closeOverlay();
-    });
+    closeOnBackdrop(overlay, closeOverlay);
     bindAutoClose(overlay, closeOverlay);
     render();
     search.focus();
@@ -358,7 +377,8 @@ window.InboxKeys = window.InboxKeys || {};
   // with the current field value (same as pressing Enter); others run onClick.
   function openInput({ title, lead, steps, note, placeholder, buttons, onSubmit }) {
     ensureStyles();
-    if (inputOverlay) inputOverlay.remove();
+    closeInput();
+    takeKeyboard();
     inputOverlay = document.createElement("div");
     inputOverlay.className = `${PREFIX}-overlay`;
     const panel = document.createElement("div");
@@ -430,9 +450,7 @@ window.InboxKeys = window.InboxKeys || {};
         e.preventDefault();
       }
     });
-    inputOverlay.addEventListener("mousedown", (e) => {
-      if (e.target === inputOverlay) close();
-    });
+    closeOnBackdrop(inputOverlay, close);
     bindAutoClose(inputOverlay, close);
     input.focus();
   }
@@ -444,6 +462,7 @@ window.InboxKeys = window.InboxKeys || {};
   function showGuide({ title, lead, steps, note, buttons, persist }) {
     ensureStyles();
     closeInput();
+    takeKeyboard();
     inputOverlay = document.createElement("div");
     inputOverlay.className = `${PREFIX}-overlay`;
     const panel = document.createElement("div");
@@ -489,9 +508,7 @@ window.InboxKeys = window.InboxKeys || {};
     panel.appendChild(row);
     inputOverlay.appendChild(panel);
     document.body.appendChild(inputOverlay);
-    inputOverlay.addEventListener("mousedown", (e) => {
-      if (e.target === inputOverlay) closeInput();
-    });
+    closeOnBackdrop(inputOverlay, closeInput);
     if (!persist) bindAutoClose(inputOverlay, closeInput);
     const first = row.querySelector("button");
     if (first && first.focus) first.focus();
@@ -499,7 +516,31 @@ window.InboxKeys = window.InboxKeys || {};
 
   // ---- persistent "keep adding" nudge -----------------------------------
 
+  // Keyline's own on/off switch (toolbar popup, settings), and the one for
+  // single-key shortcuts. Same meaning as in Gmail: with only the shortcuts off,
+  // Cmd+K still works.
+  const isOn = () => !storage || storage.get("enabled") !== false;
+  const keysOn = () => isOn() && (!storage || storage.get("hotkeysEnabled") !== false);
+
+  function removeNudge() {
+    const bar = document.getElementById(PREFIX + "-nudge");
+    if (bar) bar.remove();
+  }
+
+  // Switched on or off while this tab is open.
+  function applySwitch() {
+    if (isOn()) {
+      if (gcal.calendars().length) renderNudge();
+      return;
+    }
+    closeOverlay();
+    closeInput();
+    removeNudge();
+    if (InboxKeys.cheatsheet) InboxKeys.cheatsheet.hide();
+  }
+
   function renderNudge() {
+    if (!isOn()) return;
     if (document.getElementById(PREFIX + "-nudge")) return;
     if (storage && storage.get("calendarNudgeDismissed")) return;
     ensureStyles();
@@ -611,6 +652,7 @@ window.InboxKeys = window.InboxKeys || {};
   }
 
   function onKeydown(e) {
+    if (!isOn()) return;
     const mod = e.metaKey || e.ctrlKey;
     const key = (e.key || "").toLowerCase();
     if (matchesPaletteKey(e)) {
@@ -653,7 +695,8 @@ window.InboxKeys = window.InboxKeys || {};
       search.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-        // "?" (Shift+/) opens the cheat sheet. Same guards as the single keys
+    if (!keysOn()) return;
+    // "?" (Shift+/) opens the cheat sheet. Same guards as the single keys
     // below, except that it is a shifted key by nature.
     if (e.key === "?" && !mod && !e.altKey && !overlay && !inputOverlay && !isTyping(e.target) && !e.defaultPrevented) {
       showShortcuts();
@@ -685,17 +728,17 @@ window.InboxKeys = window.InboxKeys || {};
     if (!storage) return;
     const email = gcal.accountEmail();
     if (!email) return;
-    const idx = gcal.accountIndex();
-    const names = Object.assign({}, storage.get("accountNames") || {});
-    if (names[String(idx)] !== email) {
-      names[String(idx)] = email;
-      storage.set({ accountNames: names });
-    }
+    InboxKeys.accountSync.ingest([{ index: gcal.accountIndex(), email }]);
   }
 
   function init() {
     if (InboxKeys.theme) InboxKeys.theme.init(storage);
     document.addEventListener("keydown", onKeydown, true);
+    if (storage && storage.onChange) {
+      storage.onChange((_, changes) => {
+        if (changes && changes.enabled) applySwitch();
+      });
+    }
     // The rail renders a beat after the grid; wait for it, then nudge + learn.
     gcal.waitFor(
       () => (gcal.calendars().length ? true : null),

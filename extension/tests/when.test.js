@@ -59,7 +59,7 @@ assert.equal(p("3 dec"), d(2026, 11, 3, 8), "day before month");
 assert.equal(p("12/3"), d(2026, 11, 3, 8));
 assert.equal(p("12/3 4pm"), d(2026, 11, 3, 16));
 assert.equal(p("1/5"), d(2027, 0, 5, 8), "a passed date rolls to next year");
-assert.equal(p("jan 5 2027"), null, "a bare 4-digit token is not a time");
+assert.equal(p("jan 5 2027"), d(2027, 0, 5, 8), "a year after the date");
 assert.equal(p("1/5/27"), d(2027, 0, 5, 8));
 assert.equal(p("feb 30"), null, "impossible dates are refused");
 

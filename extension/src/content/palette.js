@@ -245,24 +245,14 @@ window.InboxKeys = window.InboxKeys || {};
   // focus left on the page, the rest of the sentence ran as shortcuts (it
   // archived mail).
   function rememberWriting() {
-    const el = document.activeElement;
-    if (!InboxKeys.hotkeys.isEditable(el) || el === input) return null;
-    const sel = document.getSelection();
-    const range = sel && sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
-    return { el, range };
+    const was = InboxKeys.writing.remember();
+    return was && was.el !== input ? was : null;
   }
 
   function resumeWriting() {
     const was = writing;
     writing = null;
-    if (!was || !was.el.isConnected || InboxKeys.hotkeys.isLeftoverSearchFocus(was.el)) return;
-    was.el.focus({ preventScroll: true });
-    // Inputs keep their own caret. A rich text editor loses it: focus() alone
-    // puts it at the start of the message.
-    if (!was.range || !was.el.contains(was.range.commonAncestorContainer)) return;
-    const sel = document.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(was.range);
+    if (was && !InboxKeys.hotkeys.isLeftoverSearchFocus(was.el)) InboxKeys.writing.resume(was);
   }
 
   function openWith(placeholder, promptLabel) {

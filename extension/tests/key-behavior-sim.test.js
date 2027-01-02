@@ -185,7 +185,7 @@ assert.equal(isEditable({ tagName: "DIV", isContentEditable: false, getAttribute
 assert.equal(isEditable({ tagName: "DIV", isContentEditable: false, getAttribute: () => null }), false);
 
 assert.match(
-  hotkeysSource,
+  fs.readFileSync(path.join(__dirname, "../src/shared/writing.js"), "utf8"),
   /typeof el\.getAttribute !== "function"/,
   "isEditable must guard against non-Element keydown targets (document/window)"
 );

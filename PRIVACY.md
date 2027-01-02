@@ -1,6 +1,6 @@
 # Keyline Privacy Policy
 
-Last updated: November 12, 2026
+Last updated: January 2, 2027
 
 Keyline is a Chrome extension that adds a command palette, keyboard shortcuts, split-inbox tabs, and account switching to Gmail and Google Calendar. It is a fork of the open-source Inbox Keys extension.
 
@@ -19,7 +19,9 @@ The contact sidebar (the `i` key) lists your recent conversations with the perso
 
 ## What Keyline stores
 
-Your settings only: shortcut remappings, split-inbox tab definitions, feature toggles, and the email-to-account-index mapping used for account switching. These are stored in your browser with the `chrome.storage` API. Shortcut remappings, tab definitions and toggles use `chrome.storage.sync`, so if you have turned on your browser's own sync, the browser carries them to your other computers the same way it syncs your bookmarks. Keyline has no account and no server, and never sees that data in transit. The account mapping always stays on the computer it was learned on. Removing the extension removes them.
+Your settings only: shortcut remappings, split-inbox tab definitions, feature toggles, the email-to-account-index mapping used for account switching, and any names you give those accounts. These are stored in your browser with the `chrome.storage` API. Shortcut remappings, tab definitions and toggles use `chrome.storage.sync`, so if you have turned on your browser's own sync, the browser carries them to your other computers the same way it syncs your bookmarks. Keyline has no account and no server, and never sees that data in transit. The account mapping and names always stay on the computer it was learned on. Removing the extension removes them.
+
+An Outlook or iCal link you paste to add a calendar is typed into Google Calendar's own form and is not kept. Versions before January 2027 saved a copy of those links with your settings; this version deletes them.
 
 ## Permissions
 
