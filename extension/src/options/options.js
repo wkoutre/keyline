@@ -36,6 +36,11 @@ async function load() {
     settings.onChange((cache, changes) => {
       renderSyncStatus();
       if (changes && changes.theme) renderThemes(cache.theme);
+      // Accounts seen again in Gmail, maybe in another order. Not while one of
+      // these fields is being typed in.
+      if (changes && (changes.accountNames || changes.accountLabels) && !$("accounts").contains(document.activeElement)) {
+        renderAccounts(cache.accountNames || {});
+      }
     });
   }
   load.listening = true;
@@ -416,9 +421,9 @@ function commitRecording() {
     showRefusedBanner(problem);
     return; // wait for Try again / Cancel
   }
-  const clash = KM.keyCollision(binding, cmd.id, keymapOverrides);
-  if (clash) {
-    showCollisionBanner(binding, clash);
+  const clashes = KM.keyCollisions(binding, cmd.id, keymapOverrides);
+  if (clashes.length) {
+    showCollisionBanner(binding, clashes);
     return; // wait for Replace / Cancel
   }
   teardownRecording();
@@ -437,14 +442,14 @@ function showRefusedBanner(problem) {
   });
 }
 
-function showCollisionBanner(binding, clash) {
-  showBanner(`${keyChips(binding)} is already bound to <strong>${escapeHtml(clash.title)}</strong>`, "Replace", () => {
+function showCollisionBanner(binding, clashes) {
+  showBanner(`${keyChips(binding)} is already bound to ${clashes.map((c) => `<strong>${escapeHtml(c.title)}</strong>`).join(" and ")}`, "Replace", () => {
     const id = recording.cmd.id;
     teardownRecording();
     recording = null;
-    // Replace: take the key here, and strip it from the other command so the
-    // binding stays unique. (Other command falls back to its remaining keys.)
-    replaceBinding(id, binding, clash.id);
+    // Replace: take the key here, and strip it from the others so the binding
+    // stays unique. (They fall back to their remaining keys.)
+    replaceBinding(id, binding);
   });
 }
 
@@ -484,15 +489,8 @@ async function saveBinding(id, binding) {
 
 // Bind `binding` to `id`, and remove it from `otherId`'s effective keys so the
 // chord stays unambiguous.
-async function replaceBinding(id, binding, otherId) {
-  const KM = window.InboxKeys_KEYMAP;
-  const other = KM.commands.find((c) => c.id === otherId);
-  const next = { ...keymapOverrides, [id]: [binding] };
-  if (other) {
-    const remaining = effKeys(other).filter((k) => !KM.sameKey(k, binding));
-    next[otherId] = remaining; // may be [] → other command becomes unbound
-  }
-  keymapOverrides = next;
+async function replaceBinding(id, binding) {
+  keymapOverrides = window.InboxKeys_KEYMAP.withBinding(binding, id, keymapOverrides);
   await settings.set({ keyOverrides: keymapOverrides });
   renderKeymap();
   flashSaved();
@@ -540,24 +538,28 @@ function renderAccounts(names) {
     return;
   }
   wrap.innerHTML = "";
-  entries.forEach(([idx, email]) => {
+  for (const [idx, email] of entries) {
     const row = document.createElement("div");
     row.className = "acct";
-    row.innerHTML = `<span class="idx">u/${idx}</span><input data-idx="${idx}" title="${escapeHtml(email)}" value="${escapeHtml(settings.accountName(idx))}" />`;
+    row.innerHTML = `<span class="idx">u/${idx}</span><input title="${escapeHtml(email)}" value="${escapeHtml(settings.accountName(idx))}" />`;
+    const input = row.querySelector("input");
+    input.addEventListener("change", () => saveAccountName(input, idx, email));
     wrap.appendChild(row);
-  });
-  wrap.querySelectorAll("input").forEach((inp) =>
-    inp.addEventListener("change", async () => {
-      const rows = Object.entries(settings.get("accountNames") || {}).map(([index, email]) => ({
-        index,
-        email,
-        value: index === inp.dataset.idx ? inp.value : settings.accountName(index),
-      }));
-      await settings.saveAccounts(rows);
-      renderAccounts(settings.get("accountNames") || {});
-      flashSaved();
-    })
+  }
+}
+
+// The name belongs to the address this row was showing, wherever Gmail has moved
+// that account since. Only this field is updated afterwards: the person may be
+// typing in the next one already.
+async function saveAccountName(input, idx, email) {
+  const now = Object.entries(settings.get("accountNames") || {});
+  const at = (now.find(([, e]) => e === email) || [idx])[0];
+  const typed = input.value;
+  await settings.saveAccounts(
+    now.map(([index, e]) => ({ index, email: e, value: index === at ? typed : settings.accountName(index) }))
   );
+  if (input.value === typed) input.value = settings.accountName(at);
+  flashSaved();
 }
 
 function escapeHtml(s) {

@@ -259,6 +259,7 @@ window.InboxKeys = window.InboxKeys || {};
     build();
     if (!open) writing = rememberWriting();
     open = true;
+    InboxKeys.listnav.syncCursor(); // mark the row its list actions will use
     root.classList.add("inboxkeys-overlay--open");
     input.placeholder = placeholder;
     root.querySelector(".inboxkeys-prompt").textContent = promptLabel;
@@ -322,6 +323,7 @@ window.InboxKeys = window.InboxKeys || {};
     root.classList.remove("inboxkeys-overlay--open");
     input.blur();
     resumeWriting();
+    InboxKeys.listnav.syncCursor();
   }
 
   function toggle() {

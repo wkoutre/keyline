@@ -99,6 +99,8 @@
     now = now || new Date();
     const raw = String(text || "").toLowerCase().trim();
     if (!raw) return null;
+    // "dec 3 at 2030" is a time, and without this it would read as a year.
+    if (/\bat\s+20\d{2}\b/.test(raw)) return null;
     const s = raw
       .replace(/,/g, " ")
       .replace(/\bat\b/g, " ")

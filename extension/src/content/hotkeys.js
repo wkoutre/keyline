@@ -407,6 +407,9 @@ window.InboxKeys = window.InboxKeys || {};
     ) {
       consume(e);
       searchEditing = false;
+      // Focus a finished search left behind: off it goes with that search, or the
+      // next shortcut would be typed into the box.
+      if (isSearchInput(e.target)) e.target.blur();
       if (e.shiftKey) InboxKeys.tabs.prev();
       else InboxKeys.tabs.next();
       return;

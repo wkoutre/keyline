@@ -615,14 +615,7 @@ window.InboxKeys = window.InboxKeys || {};
         cancelShortcutRecording();
         return;
       }
-      const collision = InboxKeys_KEYMAP.keyCollision(binding, id, workingKeyOverrides);
-      if (collision) {
-        workingKeyOverrides = {
-          ...workingKeyOverrides,
-          [collision.id]: effectiveShortcutKeys(collision).filter((key) => !InboxKeys_KEYMAP.sameKey(key, binding)),
-        };
-      }
-      workingKeyOverrides = { ...workingKeyOverrides, [id]: [binding] };
+      workingKeyOverrides = InboxKeys_KEYMAP.withBinding(binding, id, workingKeyOverrides);
       cancelShortcutRecording();
     }
 

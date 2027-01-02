@@ -614,7 +614,10 @@ window.InboxKeys = window.InboxKeys || {};
   // is (Gmail's own row, or the first). Never scrolls.
   function keysOn() {
     const s = InboxKeys.storage;
-    return !s || (s.get("enabled") !== false && s.get("hotkeysEnabled") !== false);
+    if (!s) return true;
+    // With only the shortcuts off, the palette's Archive and Delete still act on
+    // this row, so it is marked while the palette is open.
+    return s.get("enabled") !== false && (s.get("hotkeysEnabled") !== false || InboxKeys.palette.isOpen());
   }
 
   function unpaint() {

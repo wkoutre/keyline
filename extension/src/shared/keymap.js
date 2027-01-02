@@ -279,18 +279,27 @@
     return entry && entry.contexts && entry.contexts.length ? entry.contexts : DEFAULT_CONTEXTS;
   }
 
-  // The other command that already has this key somewhere `id` would use it.
-  function keyCollision(binding, id, overrides) {
+  // The other commands that already have this key somewhere `id` would use it.
+  // Can be two: a list command and a conversation command may share a key.
+  function keyCollisions(binding, id, overrides) {
     const mine = contextsOf(id);
-    return (
-      commands.find(
-        (c) => c.id !== id && contextsOf(c.id).some((ctx) => mine.includes(ctx)) && keysFor(c.id, overrides).some((k) => sameKey(k, binding))
-      ) || null
+    return commands.filter(
+      (c) => c.id !== id && contextsOf(c.id).some((ctx) => mine.includes(ctx)) && keysFor(c.id, overrides).some((k) => sameKey(k, binding))
     );
   }
 
+  // Overrides after giving `binding` to `id`, taken from every command it
+  // collides with so the key means one thing in each context.
+  function withBinding(binding, id, overrides) {
+    const next = { ...overrides, [id]: [binding] };
+    for (const c of keyCollisions(binding, id, overrides)) {
+      next[c.id] = keysFor(c.id, overrides).filter((k) => !sameKey(k, binding)); // may be []: unbound
+    }
+    return next;
+  }
+
   // Why `id` can't have this key, or "" when it can (perhaps by taking it from
-  // another command, see keyCollision).
+  // other commands, see keyCollisions).
   function keyProblem(binding, id, overrides, paletteHotkey) {
     const shown = displayBinding(binding);
     const parts = binding.split(" ");
@@ -302,13 +311,13 @@
     if (ENGINE_KEYS[binding] && ENGINE_KEYS[binding].some((ctx) => contextsOf(id).includes(ctx))) {
       return shown + " is built in for moving around mail. Pick another key.";
     }
-    if (parts.length === 1 && binding.includes("+")) {
+    if (parts.length === 1 && binding.length > 1 && binding.includes("+")) {
       const hotkey = normalizePaletteHotkey(binding);
       if (sameKey(hotkey, normalizePaletteHotkey(paletteHotkey))) return shown + " opens the command palette.";
       if (RESERVED_PALETTE_KEYS.has(hotkey.replace(/^Ctrl\+/, "Mod+"))) return shown + " is a browser or editing shortcut.";
     }
-    const taken = keyCollision(binding, id, overrides);
-    if (taken && taken.fixed) return shown + " is built in for " + taken.title + ".";
+    const taken = keyCollisions(binding, id, overrides).find((c) => c.fixed);
+    if (taken) return shown + " is built in for " + taken.title + ".";
     return "";
   }
 
@@ -331,6 +340,6 @@
     DEFAULT_CONTEXTS, commands, keysFor, displayBinding, displayKeyPart, modLabel,
     PALETTE_DEFAULT, normalizePaletteHotkey, paletteBindingFromEvent, matchesPaletteHotkey,
     paletteHotkeyProblem, isEditorLinkShortcut,
-    bindingFromEvent, bindingFromParts, sameKey, keyCollision, keyProblem,
+    bindingFromEvent, bindingFromParts, sameKey, keyCollisions, withBinding, keyProblem,
   };
 })();

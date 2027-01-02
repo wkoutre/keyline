@@ -48,6 +48,7 @@ window.InboxKeys = window.InboxKeys || {};
             group: "Typed time",
             hint: "pick a later time",
             run: () => InboxKeys.toast(`"${query}" has already passed`, { kind: "warn" }),
+            unparsed: true, // "today" in the afternoon: "Later today" is the answer
           },
         ];
       }

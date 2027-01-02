@@ -133,6 +133,15 @@ check("Tab is the browser's when there are no split tabs, and on Gmail's Setting
   assert.equal(w.location.hash, "#settings/general");
   w.close();
 
+  // Focus a finished search left in the box goes with that search.
+  w = await gmail(gmailHtml(), { hash: "#search/from%3Ax" });
+  const q = w.document.querySelector("input[name=q]");
+  q.focus();
+  press(w, "Tab", { target: q });
+  assert.notEqual(w.location.hash, "#search/from%3Ax");
+  assert.notEqual(w.document.activeElement, q, "the next shortcut is not typed into the box");
+  w.close();
+
   // An empty split has no rows, but is still a list.
   w = await gmail('<div role="main"><div>No messages matched your search.</div></div>', { hash: "#search/in%3Ainbox%20is%3Aunread" });
   assert.equal(press(w, "Tab", { target: w.document.body }).defaultPrevented, true, "an empty split still cycles");
@@ -171,6 +180,10 @@ check("the row e and j act on is marked before the first key press", async () =>
   assert.equal(cursorAt(w), 1, "still on the second row");
   await w.InboxKeys.storage.set({ hotkeysEnabled: false });
   assert.equal(pressedRow(w), null, "no mark when shortcuts are off");
+  w.InboxKeys.palette.show();
+  assert.equal(cursorAt(w), 1, "except while the palette is open: its Archive acts on that row");
+  w.InboxKeys.palette.hide();
+  assert.equal(pressedRow(w), null);
   w.close();
 });
 
@@ -332,6 +345,10 @@ check("the recorder refuses keys that would never work", async () => {
   assert.deepEqual(saved().archive, ["q"], "records the key the engine will see");
   assert.match(await record("star", { key: "u", ctrlKey: true }), /already bound to Unsubscribe/, "Ctrl+U is the catalog's Mod+U");
   assert.equal(KM.keyProblem("PageDown", "contact-sidebar", {}, "Mod+K") !== "", true);
+  assert.equal(KM.keyProblem("+", "archive", {}, "Mod+K"), "", "a plain + is a key like any other");
+  // One key, held by a list command and a conversation command: both give it up.
+  const two = KM.withBinding("o", "archive", { "go-top": ["o"] });
+  assert.deepEqual(plain([two["go-top"], two["expand-message"], two.archive]), [[], [], ["o"]]);
   assert.equal(KM.keyProblem("o", "archive", {}, "Mod+K"), "", "remappable keys are still free to take");
   w.close();
 });
@@ -365,6 +382,33 @@ check("a name typed for an account stays, and follows the account", async () => 
   w.close();
 });
 
+check("naming accounts on the settings page", async () => {
+  const w = await extensionPage("src/options/options.html", { local: { accountNames: { 0: "a@x.com", 1: "b@x.com" } } });
+  const inputs = () => w.document.querySelectorAll("#accounts input");
+  const type = (el, v) => {
+    el.value = v;
+    el.dispatchEvent(new w.Event("change", { bubbles: true }));
+  };
+  // Name the first, Tab, start on the second while the first is being saved.
+  const second = inputs()[1];
+  second.focus();
+  second.value = "Hom";
+  type(inputs()[0], "Work");
+  await tick(5);
+  assert.equal(w.document.activeElement, second, "focus stays");
+  assert.equal(inputs()[1].value, "Hom", "so do the letters");
+  // Gmail reports another order while the page is open: the name still goes to
+  // the address the row shows.
+  await w.InboxKeys.storage.set({ accountNames: { 0: "b@x.com", 1: "a@x.com" } });
+  type(second, "Home");
+  await tick(5);
+  assert.deepEqual(plain(w.InboxKeys.storage.get("accountLabels")), { "a@x.com": "Work", "b@x.com": "Home" });
+  second.blur();
+  await w.InboxKeys.storage.set({ accountNames: { 0: "b@x.com", 1: "a@x.com", 2: "c@x.com" } });
+  assert.deepEqual(Array.from(inputs(), (i) => i.value), ["Home", "Work", "c@x.com"], "redrawn when nobody is typing");
+  w.close();
+});
+
 // ---- Snooze dates ---------------------------------------------------------------------
 
 check("snooze reads dates the way people write them", async () => {
@@ -386,6 +430,7 @@ check("snooze reads dates the way people write them", async () => {
     "fri dec 18 9am": "2026-12-18 9:00",
     "mon dec 18": null,
     "3rd": null,
+    "dec 20 at 2030": null,
     "dec 3pm": null,
     "in 0.5d": "2026-12-11 0:00",
   };
